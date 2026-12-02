@@ -1,0 +1,12 @@
+// Application-level settings for the Runner target.
+//
+// Copy or create LocalSigning.xcconfig (ignored by Git) to override bundle ID,
+// DEVELOPMENT_TEAM, and LOCAL_CODE_SIGN_IDENTITY for signed builds.
+
+PRODUCT_NAME = GuitarMelody
+PRODUCT_BUNDLE_IDENTIFIER = com.example.guitarmelody
+DEVELOPMENT_TEAM =
+LOCAL_CODE_SIGN_IDENTITY = -
+PRODUCT_COPYRIGHT = Copyright © 2026 GuitarMelody. All rights reserved.
+
+#include? "LocalSigning.xcconfig"

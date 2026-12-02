@@ -1,0 +1,694 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../models/library_metadata.dart';
+import '../models/tab_score.dart';
+import 'audio_input.dart';
+import 'library_store.dart';
+import 'practice_controller.dart';
+import 'tab_importer.dart';
+
+/// Coordinates library state, user preferences, per-score practice settings,
+/// and workspace UI state outside of widget trees.
+class StudioController extends ChangeNotifier {
+  StudioController({
+    AudioInput? audio,
+    LibraryStore? store,
+    TabImporter? importer,
+    this.persistState = true,
+  }) : audio = audio ?? AudioInput(),
+       store = store ?? LibraryStore(),
+       importer = importer ?? TabImporter() {
+    practice = PracticeController(this.audio, demoScores.last);
+    practice.addListener(_onPracticeChanged);
+    this.audio.addListener(_onAudioChanged);
+  }
+
+  final AudioInput audio;
+  late final PracticeController practice;
+  final LibraryStore store;
+  final TabImporter importer;
+  final bool persistState;
+
+  final List<TabScore> library = <TabScore>[...demoScores];
+  LibraryMetadata libraryMetadata = LibraryMetadata();
+  ThemeMode theme = ThemeMode.light;
+  Color accent = const Color(0xff3479d1);
+  bool focus = false;
+  bool sidebarVisible = true;
+  bool showChordPanel = false;
+  bool showChordHighlights = true;
+  bool chordCatalogOpen = false;
+  bool hints = true;
+  bool showFretboard = true;
+  bool tuner = false;
+  bool importing = false;
+  bool dragActive = false;
+  bool fretboardView = false;
+  bool warningsExpanded = false;
+  String? importError;
+  String? importWarning;
+  String? libraryError;
+
+  Timer? _saveTimer;
+  bool _preferredSidebarVisible = true;
+  bool _userSelectedScore = false;
+  bool _userChangedSound = false;
+  bool _syncingScore = false;
+  bool _boundDropChannel = false;
+  bool _wasRunning = false;
+  bool _disposed = false;
+
+  void _onAudioChanged() {
+    if (!_disposed) notifyListeners();
+  }
+
+  List<TabScore> get visibleLibrary => library
+      .where((score) => !libraryMetadata.isHidden(score.id))
+      .map(libraryMetadata.displayScore)
+      .toList();
+
+  void _onPracticeChanged() {
+    if (_disposed) return;
+    if (practice.running && !_wasRunning) {
+      sidebarVisible = false;
+    }
+    _wasRunning = practice.running;
+    if (!_syncingScore) {
+      final score = practice.score;
+      final rawBase =
+          library.where((s) => s.id == score.id).firstOrNull ?? score;
+      final rawTrack = rawBase.hasMultipleTracks
+          ? rawBase.withTrack(score.selectedTrackIndex)
+          : rawBase;
+      final defaultTempo = rawTrack.bpm.toDouble();
+      final customTempo = (practice.tempo - defaultTempo).abs() >= 0.05
+          ? practice.tempo
+          : null;
+      final customBeatsPerBar = score.beatsPerBar != rawTrack.beatsPerBar
+          ? score.beatsPerBar
+          : null;
+      final customBeatUnit = score.beatUnit != rawTrack.beatUnit
+          ? score.beatUnit
+          : null;
+      final defaultTarget = rawTrack.bpm.toDouble().clamp(30.0, 240.0);
+      final defaultStart = (defaultTarget * 0.7).roundToDouble().clamp(
+        30.0,
+        defaultTarget,
+      );
+      final customStart =
+          practice.speedTrainer ||
+              (practice.speedTrainerStartTempo - defaultStart).abs() >= 0.05
+          ? practice.speedTrainerStartTempo
+          : null;
+      final customTarget =
+          practice.speedTrainer ||
+              (practice.speedTrainerTargetTempo - defaultTarget).abs() >= 0.05
+          ? practice.speedTrainerTargetTempo
+          : null;
+      final nextSettings = ScorePracticeSettings(
+        tempo: customTempo,
+        beatsPerBar: customBeatsPerBar,
+        beatUnit: customBeatUnit,
+        loop: practice.loop,
+        loopStart: practice.loopStart,
+        loopEnd: practice.loopEnd,
+        trackIndex: score.selectedTrackIndex,
+        speedTrainer: practice.speedTrainer,
+        speedTrainerStartTempo: customStart,
+        speedTrainerTargetTempo: customTarget,
+        speedTrainerStep: practice.speedTrainerStep,
+      );
+      final settingsChanged =
+          libraryMetadata.settingsFor(score.id) != nextSettings;
+      if (settingsChanged) {
+        libraryMetadata.saveScoreSettings(score.id, nextSettings);
+      }
+      if (settingsChanged || !practice.running) {
+        scheduleSave();
+      }
+    }
+    notifyListeners();
+  }
+
+  Future<void> restore() async {
+    if (!persistState) return;
+    final settings = await store.preferences();
+    if (_disposed) return;
+    _syncingScore = true;
+    try {
+      libraryMetadata = LibraryMetadata.fromPreferences(settings);
+      theme = ThemeMode.values.firstWhere(
+        (v) => v.name == settings['theme'],
+        orElse: () => ThemeMode.light,
+      );
+      accent = Color((settings['accent'] as num?)?.toInt() ?? 0xff3479d1);
+      hints = settings['hints'] as bool? ?? true;
+      showFretboard = settings['showFretboard'] as bool? ?? true;
+      fretboardView = settings['fretboardView'] as bool? ?? false;
+      _preferredSidebarVisible = settings['sidebarVisible'] as bool? ?? true;
+      sidebarVisible = _preferredSidebarVisible;
+      showChordPanel = settings['showChordPanel'] as bool? ?? false;
+      showChordHighlights = settings['showChordHighlights'] as bool? ?? true;
+      final restoredMode = PracticeMode.values.firstWhere(
+        (m) => m.name == settings['practiceMode'],
+        orElse: () => PracticeMode.wait,
+      );
+      practice.mode = restoredMode;
+      practice.noiseGate = (settings['noiseGate'] as num?)?.toDouble() ?? .006;
+      practice.setMetronome(settings['metronome'] == true);
+      practice.setCountIn(settings['countIn'] == true);
+      practice.setArpeggiateChords(settings['arpeggiateChords'] == true);
+      audio.selectedDeviceId = settings['device'] as String?;
+      audio.channel = (settings['channel'] as num?)?.toInt() ?? 0;
+      if (!_userChangedSound) {
+        audio.customSoundFontPath = settings['customSoundFontPath'] as String?;
+        audio.customSoundFontName = settings['customSoundFontName'] as String?;
+        audio.playbackSound = PlaybackSound.fromPreference(
+          settings['playbackSound'],
+        );
+      }
+    } finally {
+      _syncingScore = false;
+    }
+    notifyListeners();
+    await audio.warmUpPlaybackSound();
+    if (_disposed) return;
+
+    try {
+      for (final file in await store.files()) {
+        try {
+          final name = file.uri.pathSegments.last;
+          final score = await importer.parse(
+            await file.readAsBytes(),
+            filename: name,
+          );
+          if (_disposed) return;
+          if (!library.any((s) => s.id == score.id)) library.add(score);
+        } catch (_) {
+          libraryError =
+              'Не удалось восстановить один из файлов. Его можно открыть заново.';
+        }
+      }
+    } catch (_) {
+      libraryError = 'Библиотека недоступна. Новые табы можно открыть вручную.';
+    }
+    if (_disposed) return;
+    if (!_userSelectedScore) {
+      final rawMatch =
+          library
+              .where(
+                (s) =>
+                    !libraryMetadata.isHidden(s.id) &&
+                    s.id == settings['score'],
+              )
+              .firstOrNull ??
+          library.where((s) => !libraryMetadata.isHidden(s.id)).lastOrNull;
+      if (rawMatch != null) {
+        loadScore(rawMatch, seekIndex: (settings['index'] as num?)?.toInt());
+      }
+    }
+    notifyListeners();
+    await audio.refreshDevices();
+  }
+
+  void loadScore(TabScore rawScore, {int? seekIndex}) {
+    _syncingScore = true;
+    try {
+      final resolved = libraryMetadata.displayScore(rawScore);
+      practice.pause(notify: false);
+      practice.load(resolved, notify: false);
+      final saved = libraryMetadata.settingsFor(resolved.id);
+      if (saved.tempo != null) {
+        practice.setTempo(saved.tempo!, notify: false);
+      }
+      if (saved.loop || saved.loopStart != 0 || saved.loopEnd != null) {
+        practice.setLoop(
+          saved.loop,
+          start: saved.loopStart,
+          end: saved.loopEnd,
+          notify: false,
+        );
+      }
+      if (saved.speedTrainer ||
+          saved.speedTrainerStartTempo != null ||
+          saved.speedTrainerTargetTempo != null ||
+          saved.speedTrainerStep != 5) {
+        practice.configureSpeedTrainer(
+          enabled: saved.speedTrainer,
+          startTempo: saved.speedTrainerStartTempo,
+          targetTempo: saved.speedTrainerTargetTempo,
+          step: saved.speedTrainerStep,
+          applyStartTempo: saved.tempo == null,
+          notify: false,
+        );
+      }
+      if (seekIndex != null) {
+        practice.seek(seekIndex, notify: false);
+      }
+    } finally {
+      _syncingScore = false;
+    }
+    practice.notifyListeners();
+  }
+
+  void selectScore(TabScore score) {
+    _userSelectedScore = true;
+    final raw = library.where((s) => s.id == score.id).firstOrNull ?? score;
+    tuner = false;
+    chordCatalogOpen = false;
+    importError = null;
+    importWarning = null;
+    warningsExpanded = false;
+    loadScore(raw);
+    notifyListeners();
+    scheduleSave();
+  }
+
+  void selectTrack(int trackIndex) {
+    final currentId = practice.score.id;
+    final raw =
+        library.where((s) => s.id == currentId).firstOrNull ?? practice.score;
+    if (!raw.hasMultipleTracks) return;
+    libraryMetadata.selectTrack(currentId, trackIndex);
+    warningsExpanded = false;
+    loadScore(raw);
+    notifyListeners();
+    scheduleSave();
+  }
+
+  void renameScore(String id, String name) {
+    libraryMetadata.rename(id, name);
+    if (practice.score.id == id) {
+      _syncingScore = true;
+      try {
+        practice.updateScoreMetadata(
+          libraryMetadata.displayScore(practice.score),
+        );
+      } finally {
+        _syncingScore = false;
+      }
+    }
+    notifyListeners();
+    scheduleSave();
+  }
+
+  ({bool wasCurrent, int previousIndex}) hideScore(TabScore score) {
+    final wasCurrent = practice.score.id == score.id;
+    final previousIndex = practice.index;
+    libraryMetadata.hide(score.id);
+    if (wasCurrent) {
+      practice.pause();
+      final nextRaw = library
+          .where((s) => !libraryMetadata.isHidden(s.id))
+          .firstOrNull;
+      if (nextRaw != null) {
+        loadScore(nextRaw);
+      } else {
+        practice.restart();
+      }
+    }
+    if (visibleLibrary.isEmpty) {
+      focus = false;
+    }
+    notifyListeners();
+    scheduleSave();
+    return (wasCurrent: wasCurrent, previousIndex: previousIndex);
+  }
+
+  void restoreHiddenScore(
+    TabScore score, {
+    required bool wasCurrent,
+    required int previousIndex,
+  }) {
+    libraryMetadata.restore(score.id);
+    if (wasCurrent) {
+      final raw = library.where((s) => s.id == score.id).firstOrNull ?? score;
+      loadScore(raw, seekIndex: previousIndex);
+    }
+    notifyListeners();
+    scheduleSave();
+  }
+
+  Future<void> importBytes(
+    Uint8List bytes, {
+    required String rawFilename,
+  }) async {
+    importing = true;
+    importError = null;
+    importWarning = null;
+    notifyListeners();
+    try {
+      final storedName = LibraryStore.sanitizeName(rawFilename);
+      final score = await importer.parse(bytes, filename: storedName);
+      if (_disposed) return;
+      _userSelectedScore = true;
+      libraryMetadata.restore(score.id);
+      library.removeWhere((s) => s.id == score.id);
+      library.add(score);
+      tuner = false;
+      chordCatalogOpen = false;
+      warningsExpanded = false;
+      importWarning = score.warnings
+          .where(
+            (w) =>
+                w.contains('вне диапазона') ||
+                w.contains('адаптирована под шестиструнную'),
+          )
+          .firstOrNull;
+      loadScore(score);
+      if (persistState) {
+        try {
+          await store.save(storedName, bytes);
+        } catch (_) {
+          if (!_disposed) {
+            libraryError =
+                'Табы открыты, но сохранить их в библиотеке не удалось.';
+          }
+        }
+        await save();
+      }
+    } catch (e) {
+      if (!_disposed) {
+        importError = switch (e) {
+          TabImportException(:final message) => message,
+          FormatException(:final message) => message,
+          _ => 'Не удалось открыть табулатуру: $e',
+        };
+      }
+    } finally {
+      if (!_disposed) {
+        importing = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  void clearImportWarning() {
+    importWarning = null;
+    notifyListeners();
+  }
+
+  void setImportError(String? message) {
+    importError = message;
+    notifyListeners();
+  }
+
+  void setDragActive(bool value) {
+    if (dragActive == value || _disposed) return;
+    dragActive = value;
+    notifyListeners();
+  }
+
+  Future<void> handleDroppedFile(
+    Uint8List bytes, {
+    required String rawFilename,
+  }) async {
+    dragActive = false;
+    if (_disposed || importing) {
+      notifyListeners();
+      return;
+    }
+    practice.pause();
+    tuner = false;
+    await importBytes(bytes, rawFilename: rawFilename);
+  }
+
+  void bindNativeDropChannel() {
+    if (_boundDropChannel) return;
+    _boundDropChannel = true;
+    TabImporter.channel.setMethodCallHandler(_onNativeImportCall);
+    unawaited(_notifyNativeDropReady());
+  }
+
+  Future<void> _notifyNativeDropReady() async {
+    try {
+      await TabImporter.channel.invokeMethod<void>('readyForFiles');
+    } on MissingPluginException {
+      // Headless tests run without the macOS window host.
+    }
+  }
+
+  Future<dynamic> _onNativeImportCall(MethodCall call) async {
+    if (_disposed) return null;
+    switch (call.method) {
+      case 'dragHover':
+        setDragActive(call.arguments == true);
+      case 'openDroppedFile':
+        final args = call.arguments;
+        if (args is Map<dynamic, dynamic>) {
+          final filename = args['filename'] as String?;
+          final bytes = args['bytes'] as Uint8List?;
+          if (filename != null && bytes != null) {
+            await handleDroppedFile(bytes, rawFilename: filename);
+          }
+        }
+      case 'dropError':
+        dragActive = false;
+        practice.pause();
+        tuner = false;
+        setImportError(
+          call.arguments as String? ??
+              'Не удалось прочитать перетащенный файл.',
+        );
+      case 'appWillTerminate':
+        if (persistState) {
+          _saveTimer?.cancel();
+          store.savePreferencesSync(_preferencesPayload());
+        }
+    }
+    return null;
+  }
+
+  void clearLibraryError() {
+    libraryError = null;
+    notifyListeners();
+  }
+
+  void setTuner(bool value) {
+    if (value) practice.pause();
+    tuner = value;
+    chordCatalogOpen = false;
+    notifyListeners();
+  }
+
+  void setChordCatalog(bool value) {
+    if (chordCatalogOpen == value) return;
+    if (value) practice.pause();
+    chordCatalogOpen = value;
+    notifyListeners();
+  }
+
+  void toggleChordCatalog() => setChordCatalog(!chordCatalogOpen);
+
+  void toggleFocus({bool fromShortcut = false}) {
+    if (focus) {
+      focus = false;
+    } else {
+      if (fromShortcut) {
+        tuner = false;
+        chordCatalogOpen = false;
+      }
+      focus = true;
+    }
+    notifyListeners();
+  }
+
+  void toggleSidebar() {
+    sidebarVisible = !sidebarVisible;
+    _preferredSidebarVisible = sidebarVisible;
+    notifyListeners();
+    unawaited(save());
+  }
+
+  void toggleChordPanel() {
+    showChordPanel = !showChordPanel;
+    notifyListeners();
+    unawaited(save());
+  }
+
+  void toggleChordHighlights() {
+    showChordHighlights = !showChordHighlights;
+    notifyListeners();
+    unawaited(save());
+  }
+
+  void toggleHints() {
+    hints = !hints;
+    notifyListeners();
+    unawaited(save());
+  }
+
+  void toggleFretboard() {
+    showFretboard = !showFretboard;
+    notifyListeners();
+    unawaited(save());
+  }
+
+  void setFretboardView(bool value) {
+    fretboardView = value;
+    notifyListeners();
+    unawaited(save());
+  }
+
+  void toggleWarningsExpanded() {
+    warningsExpanded = !warningsExpanded;
+    notifyListeners();
+  }
+
+  void setTheme(ThemeMode value) {
+    theme = value;
+    notifyListeners();
+    unawaited(save());
+  }
+
+  void setAccent(Color value) {
+    accent = value;
+    notifyListeners();
+    unawaited(save());
+  }
+
+  Future<void> changePlaybackSound(PlaybackSound sound) async {
+    _userChangedSound = true;
+    final wasListening =
+        practice.running &&
+        !practice.isCountingIn &&
+        practice.mode == PracticeMode.listen;
+    if (practice.running || practice.isStarting) {
+      practice.pause(notify: false);
+      await audio.silencePlayback();
+      if (_disposed) return;
+      practice.notifyListeners();
+    }
+    final switched = await audio.setPlaybackSound(sound);
+    if (_disposed) return;
+    if (switched) {
+      if (wasListening) {
+        await practice.toggle();
+      }
+      await save();
+    }
+    notifyListeners();
+  }
+
+  Future<bool> importCustomSoundFont(
+    Uint8List bytes, {
+    required String rawFilename,
+  }) async {
+    _userChangedSound = true;
+    if (practice.running || practice.isStarting) {
+      practice.pause(notify: false);
+      await audio.silencePlayback();
+    }
+    try {
+      final savedPath = await store.saveSoundFont(rawFilename, bytes);
+      if (_disposed) return false;
+      final cleanName = LibraryStore.sanitizeName(rawFilename);
+      final ok = await audio.setCustomSoundFont(
+        path: savedPath,
+        name: cleanName,
+        selectIt: true,
+      );
+      if (ok && !_disposed) {
+        await save();
+      }
+      notifyListeners();
+      return ok;
+    } catch (e) {
+      if (!_disposed) {
+        audio.playbackError = 'Не удалось сохранить SoundFont: $e';
+        notifyListeners();
+      }
+      return false;
+    }
+  }
+
+  Future<void> clearCustomSoundFont() async {
+    _userChangedSound = true;
+    if (practice.running || practice.isStarting) {
+      practice.pause(notify: false);
+      await audio.silencePlayback();
+    }
+    await audio.setCustomSoundFont(path: null, name: null, selectIt: false);
+    if (!_disposed) {
+      await save();
+      notifyListeners();
+    }
+  }
+
+  Map<String, dynamic> _preferencesPayload() => {
+    'theme': theme.name,
+    'accent': accent.toARGB32(),
+    'hints': hints,
+    'showFretboard': showFretboard,
+    'fretboardView': fretboardView,
+    'sidebarVisible': _preferredSidebarVisible,
+    'showChordPanel': showChordPanel,
+    'showChordHighlights': showChordHighlights,
+    'practiceMode': practice.mode.name,
+    'device': audio.selectedDeviceId,
+    'channel': audio.channel,
+    'playbackSound': audio.playbackSound.name,
+    if (audio.customSoundFontPath != null)
+      'customSoundFontPath': audio.customSoundFontPath,
+    if (audio.customSoundFontName != null)
+      'customSoundFontName': audio.customSoundFontName,
+    'noiseGate': practice.noiseGate,
+    'metronome': practice.metronome,
+    'countIn': practice.countIn,
+    'arpeggiateChords': practice.arpeggiateChords,
+    'score': practice.score.id,
+    'index': practice.index,
+    ...libraryMetadata.toPreferences(),
+  };
+
+  void scheduleSave() {
+    if (!persistState || _disposed) return;
+    _saveTimer?.cancel();
+    _saveTimer = Timer(
+      const Duration(milliseconds: 200),
+      () => unawaited(save()),
+    );
+  }
+
+  Future<void> save() async {
+    if (!persistState || _disposed) return;
+    _saveTimer?.cancel();
+    try {
+      await store.savePreferences(_preferencesPayload());
+    } catch (_) {
+      /* Persistence must not interrupt a live practice session. */
+    }
+  }
+
+  Future<void> flushAndPause() async {
+    practice.pause();
+    unawaited(audio.stop());
+    _saveTimer?.cancel();
+    if (persistState && !_disposed) {
+      store.savePreferencesSync(_preferencesPayload());
+      await save();
+    }
+  }
+
+  @override
+  void dispose() {
+    final hadPendingSave = _saveTimer?.isActive ?? false;
+    _saveTimer?.cancel();
+    if (persistState && hadPendingSave) {
+      store.savePreferencesSync(_preferencesPayload());
+    }
+    _disposed = true;
+    if (_boundDropChannel) {
+      TabImporter.channel.setMethodCallHandler(null);
+      _boundDropChannel = false;
+    }
+    practice.removeListener(_onPracticeChanged);
+    audio.removeListener(_onAudioChanged);
+    practice.dispose();
+    audio.dispose();
+    super.dispose();
+  }
+}
