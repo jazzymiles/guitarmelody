@@ -137,6 +137,7 @@ class TabTrack {
   const TabTrack({
     required this.id,
     required this.name,
+    this.hasGeneratedName = false,
     this.tuning = standardGuitarTuning,
     required this.events,
     this.warnings = const [],
@@ -144,6 +145,9 @@ class TabTrack {
 
   final String id;
   final String name;
+
+  /// Only localize fallback labels. A file can contain an identical name.
+  final bool hasGeneratedName;
   final List<int> tuning;
   final List<TabEvent> events;
   final List<String> warnings;
@@ -151,6 +155,7 @@ class TabTrack {
   Map<String, dynamic> toJson() => {
     'id': id,
     'name': name,
+    if (hasGeneratedName) 'hasGeneratedName': true,
     'tuning': tuning,
     'events': events.map((e) => e.toJson()).toList(),
     'warnings': warnings,
@@ -159,6 +164,7 @@ class TabTrack {
   factory TabTrack.fromJson(Map<String, dynamic> json) => TabTrack(
     id: json['id'] as String? ?? 'track-0',
     name: json['name'] as String? ?? 'Партия',
+    hasGeneratedName: json['name'] == null || json['hasGeneratedName'] == true,
     tuning: (json['tuning'] as List<dynamic>? ?? standardGuitarTuning)
         .map((n) => (n as num).toInt())
         .toList(),
@@ -179,6 +185,7 @@ class TabScore {
     required this.id,
     required this.title,
     required this.artist,
+    this.hasGeneratedArtist = false,
     required this.source,
     required this.bpm,
     this.beatsPerBar = 4,
@@ -192,6 +199,7 @@ class TabScore {
   final String id;
   final String title;
   final String artist;
+  final bool hasGeneratedArtist;
   final String source;
   final int bpm;
   final int beatsPerBar;
@@ -229,6 +237,7 @@ class TabScore {
     id: id ?? this.id,
     title: title ?? this.title,
     artist: artist ?? this.artist,
+    hasGeneratedArtist: artist == null && hasGeneratedArtist,
     source: source ?? this.source,
     bpm: bpm ?? this.bpm,
     beatsPerBar: beatsPerBar ?? this.beatsPerBar,
@@ -256,6 +265,7 @@ class TabScore {
     'id': id,
     'title': title,
     'artist': artist,
+    if (hasGeneratedArtist) 'hasGeneratedArtist': true,
     'source': source,
     'bpm': bpm,
     'beatsPerBar': beatsPerBar,
@@ -270,6 +280,7 @@ class TabScore {
     id: json['id'] as String,
     title: json['title'] as String,
     artist: json['artist'] as String? ?? '',
+    hasGeneratedArtist: json['hasGeneratedArtist'] == true,
     source: json['source'] as String? ?? '',
     bpm: (json['bpm'] as num).toInt(),
     beatsPerBar: (json['beatsPerBar'] as num?)?.toInt() ?? 4,

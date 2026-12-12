@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../l10n/app_strings.dart';
 import '../models/chord_catalog.dart';
 import '../models/chord_diagram.dart';
 import '../services/audio_input.dart';
@@ -56,7 +57,7 @@ class ScoreChordDeck extends StatelessWidget {
           Row(
             children: [
               Text(
-                'Аккорды партии',
+                context.tr('Аккорды партии', 'Track chords'),
                 style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w700,
@@ -84,14 +85,20 @@ class ScoreChordDeck extends StatelessWidget {
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
-                  'Нажмите на схему для прослушивания · стрелки ‹ › переходят по местам аккорда в партии',
+                  context.tr(
+                    'Нажмите на схему для прослушивания · стрелки ‹ › переходят по местам аккорда в партии',
+                    'Click a diagram to hear the chord · Use ‹ › to jump between occurrences',
+                  ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 11.5, color: c.muted),
                 ),
               ),
               IconButton(
-                tooltip: 'Скрыть аккорды партии',
+                tooltip: context.tr(
+                  'Скрыть аккорды партии',
+                  'Hide track chords',
+                ),
                 onPressed: onClose,
                 style: IconButton.styleFrom(
                   minimumSize: const Size(28, 28),
@@ -106,7 +113,10 @@ class ScoreChordDeck extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 16),
               child: Text(
-                'В этой партии только одиночные ноты.',
+                context.tr(
+                  'В этой партии только одиночные ноты.',
+                  'This track contains only single notes.',
+                ),
                 style: TextStyle(fontSize: 12.5, color: c.muted),
               ),
             )
@@ -184,7 +194,8 @@ class _ScoreChordCard extends StatelessWidget {
   final VoidCallback? onPrev;
   final VoidCallback? onNext;
 
-  static String _countLabel(int count) {
+  static String _countLabel(BuildContext context, int count) {
+    if (context.isEnglish) return count == 1 ? '1 time' : '$count times';
     final mod100 = count % 100;
     final mod10 = count % 10;
     if (mod100 >= 11 && mod100 <= 14) return '$count раз';
@@ -197,8 +208,11 @@ class _ScoreChordCard extends StatelessWidget {
     final c = StudioColors(context);
     final bg = active ? c.tint : c.background;
     final stepText = activeOccurrenceNumber != null
-        ? '$activeOccurrenceNumber из ${chord.occurrences}'
-        : _countLabel(chord.occurrences);
+        ? context.tr(
+            '$activeOccurrenceNumber из ${chord.occurrences}',
+            '$activeOccurrenceNumber of ${chord.occurrences}',
+          )
+        : _countLabel(context, chord.occurrences);
 
     return Container(
       decoration: BoxDecoration(
@@ -293,7 +307,10 @@ class _ScoreChordCard extends StatelessWidget {
               children: [
                 _StepArrowButton(
                   icon: Icons.chevron_left_rounded,
-                  tooltip: 'Предыдущее вхождение ${chord.name}',
+                  tooltip: context.tr(
+                    'Предыдущее вхождение ${chord.name}',
+                    'Previous occurrence of ${chord.name}',
+                  ),
                   onTap: onPrev,
                 ),
                 Expanded(
@@ -316,7 +333,10 @@ class _ScoreChordCard extends StatelessWidget {
                 ),
                 _StepArrowButton(
                   icon: Icons.chevron_right_rounded,
-                  tooltip: 'Следующее вхождение ${chord.name}',
+                  tooltip: context.tr(
+                    'Следующее вхождение ${chord.name}',
+                    'Next occurrence of ${chord.name}',
+                  ),
                   onTap: onNext,
                 ),
               ],
@@ -428,7 +448,10 @@ class _ChordCatalogViewState extends State<ChordCatalogView> {
                         children: [
                           Expanded(
                             child: Text(
-                              'Каталог аккордов (${entries.length})',
+                              context.tr(
+                                'Каталог аккордов (${entries.length})',
+                                'Chord catalog (${entries.length})',
+                              ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -454,9 +477,9 @@ class _ChordCatalogViewState extends State<ChordCatalogView> {
                               ),
                             ),
                             icon: const Icon(Icons.close_rounded, size: 17),
-                            label: const Text(
-                              'Закрыть',
-                              style: TextStyle(
+                            label: Text(
+                              context.tr('Закрыть', 'Close'),
+                              style: const TextStyle(
                                 fontSize: 12.5,
                                 fontWeight: FontWeight.w600,
                               ),
@@ -472,7 +495,10 @@ class _ChordCatalogViewState extends State<ChordCatalogView> {
                           onChanged: (_) => setState(() {}),
                           style: TextStyle(fontSize: 13, color: c.ink),
                           decoration: InputDecoration(
-                            hintText: 'Поиск: Am, F#m7, Cmaj7, ля…',
+                            hintText: context.tr(
+                              'Поиск: Am, F#m7, Cmaj7, ля…',
+                              'Search for Am, F#m7, Cmaj7…',
+                            ),
                             hintStyle: TextStyle(
                               fontSize: 12.5,
                               color: c.muted,
@@ -485,7 +511,10 @@ class _ChordCatalogViewState extends State<ChordCatalogView> {
                             suffixIcon: _search.text.isEmpty
                                 ? null
                                 : IconButton(
-                                    tooltip: 'Очистить поиск',
+                                    tooltip: context.tr(
+                                      'Очистить поиск',
+                                      'Clear search',
+                                    ),
                                     onPressed: () => setState(_search.clear),
                                     icon: Icon(
                                       Icons.close_rounded,
@@ -514,7 +543,10 @@ class _ChordCatalogViewState extends State<ChordCatalogView> {
                             child: Row(
                               children: [
                                 Text(
-                                  'Каталог аккордов',
+                                  context.tr(
+                                    'Каталог аккордов',
+                                    'Chord catalog',
+                                  ),
                                   style: TextStyle(
                                     fontSize: 22,
                                     fontWeight: FontWeight.w700,
@@ -545,7 +577,10 @@ class _ChordCatalogViewState extends State<ChordCatalogView> {
                                 const SizedBox(width: 14),
                                 Flexible(
                                   child: Text(
-                                    'Нажмите на карточку, чтобы услышать аккорд · листайте варианты аппликатур стрелками',
+                                    context.tr(
+                                      'Нажмите на карточку, чтобы услышать аккорд · листайте варианты аппликатур стрелками',
+                                      'Click a card to hear the chord · Use the arrows to browse fingerings',
+                                    ),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
@@ -566,7 +601,10 @@ class _ChordCatalogViewState extends State<ChordCatalogView> {
                               onChanged: (_) => setState(() {}),
                               style: TextStyle(fontSize: 13, color: c.ink),
                               decoration: InputDecoration(
-                                hintText: 'Поиск: Am, F#m7, Cmaj7, ля…',
+                                hintText: context.tr(
+                                  'Поиск: Am, F#m7, Cmaj7, ля…',
+                                  'Search for Am, F#m7, Cmaj7…',
+                                ),
                                 hintStyle: TextStyle(
                                   fontSize: 12.5,
                                   color: c.muted,
@@ -582,7 +620,10 @@ class _ChordCatalogViewState extends State<ChordCatalogView> {
                                 suffixIcon: _search.text.isEmpty
                                     ? null
                                     : IconButton(
-                                        tooltip: 'Очистить поиск',
+                                        tooltip: context.tr(
+                                          'Очистить поиск',
+                                          'Clear search',
+                                        ),
                                         onPressed: () =>
                                             setState(_search.clear),
                                         icon: Icon(
@@ -620,9 +661,9 @@ class _ChordCatalogViewState extends State<ChordCatalogView> {
                               ),
                             ),
                             icon: const Icon(Icons.close_rounded, size: 17),
-                            label: const Text(
-                              'Закрыть',
-                              style: TextStyle(
+                            label: Text(
+                              context.tr('Закрыть', 'Close'),
+                              style: const TextStyle(
                                 fontSize: 12.5,
                                 fontWeight: FontWeight.w600,
                               ),
@@ -637,7 +678,7 @@ class _ChordCatalogViewState extends State<ChordCatalogView> {
                       child: Row(
                         children: [
                           Text(
-                            'Тоника',
+                            context.tr('Тоника', 'Root'),
                             style: TextStyle(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w600,
@@ -646,7 +687,7 @@ class _ChordCatalogViewState extends State<ChordCatalogView> {
                           ),
                           const SizedBox(width: 10),
                           _FilterChipPill(
-                            label: 'Все',
+                            label: context.tr('Все', 'All'),
                             selected: _selectedRootPitchClass == null,
                             accent: widget.accent,
                             onTap: () =>
@@ -677,7 +718,7 @@ class _ChordCatalogViewState extends State<ChordCatalogView> {
                       child: Row(
                         children: [
                           Text(
-                            'Тип',
+                            context.tr('Тип', 'Type'),
                             style: TextStyle(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w600,
@@ -692,7 +733,11 @@ class _ChordCatalogViewState extends State<ChordCatalogView> {
                           ) ...[
                             if (i > 0) const SizedBox(width: 5),
                             _FilterChipPill(
-                              label: ChordCategory.values[i].label,
+                              label: context.tr(
+                                ChordCategory.values[i].label,
+                                ChordCategory.values[i].englishLabel ??
+                                    ChordCategory.values[i].label,
+                              ),
                               selected:
                                   _selectedCategory == ChordCategory.values[i],
                               accent: widget.accent,
@@ -717,7 +762,7 @@ class _ChordCatalogViewState extends State<ChordCatalogView> {
                                 ),
                               ),
                               child: Text(
-                                'Сбросить фильтры',
+                                context.tr('Сбросить фильтры', 'Reset filters'),
                                 style: TextStyle(
                                   fontSize: 11.5,
                                   color: c.accentText(widget.accent),
@@ -745,7 +790,10 @@ class _ChordCatalogViewState extends State<ChordCatalogView> {
                             ),
                             const SizedBox(height: 10),
                             Text(
-                              'Аккорды по вашему запросу не найдены',
+                              context.tr(
+                                'Аккорды по вашему запросу не найдены',
+                                'No matching chords',
+                              ),
                               style: TextStyle(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w600,
@@ -754,7 +802,10 @@ class _ChordCatalogViewState extends State<ChordCatalogView> {
                             ),
                             const SizedBox(height: 6),
                             Text(
-                              'Попробуйте другое название, например Am7, F, Dsus4 или G',
+                              context.tr(
+                                'Попробуйте другое название, например Am7, F, Dsus4 или G',
+                                'Try a different chord name, such as Am7, F, Dsus4 or G',
+                              ),
                               style: TextStyle(fontSize: 12.5, color: c.muted),
                             ),
                           ],
@@ -863,8 +914,9 @@ class _CatalogChordCard extends StatelessWidget {
           Expanded(
             child: Semantics(
               button: true,
-              label:
-                  'Прослушать ${entry.name}, вариант ${variantIndex + 1} из $variantCount. ${voicing.describeAccessibility()}',
+              label: context.isEnglish
+                  ? 'Play ${entry.name}, shape ${variantIndex + 1} of $variantCount. ${voicing.describeAccessibility(english: true)}'
+                  : 'Прослушать ${entry.name}, вариант ${variantIndex + 1} из $variantCount. ${voicing.describeAccessibility()}',
               child: Material(
                 color: Colors.transparent,
                 borderRadius: const BorderRadius.vertical(
@@ -918,7 +970,11 @@ class _CatalogChordCard extends StatelessWidget {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          voicing.variantLabel ?? entry.qualityLabel,
+                          context.tr(
+                            voicing.variantLabel ?? entry.qualityLabel,
+                            voicing.englishVariantLabel ??
+                                entry.englishQualityLabel,
+                          ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(fontSize: 11, color: c.muted),
@@ -951,12 +1007,18 @@ class _CatalogChordCard extends StatelessWidget {
               children: [
                 _StepArrowButton(
                   icon: Icons.chevron_left_rounded,
-                  tooltip: 'Предыдущий вариант ${entry.name}',
+                  tooltip: context.tr(
+                    'Предыдущий вариант ${entry.name}',
+                    'Previous ${entry.name} shape',
+                  ),
                   onTap: onPrevVariant,
                 ),
                 Expanded(
                   child: Text(
-                    'Вариант ${variantIndex + 1} / $variantCount',
+                    context.tr(
+                      'Вариант ${variantIndex + 1} / $variantCount',
+                      'Shape ${variantIndex + 1} / $variantCount',
+                    ),
                     textAlign: TextAlign.center,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -970,7 +1032,10 @@ class _CatalogChordCard extends StatelessWidget {
                 ),
                 _StepArrowButton(
                   icon: Icons.chevron_right_rounded,
-                  tooltip: 'Следующий вариант ${entry.name}',
+                  tooltip: context.tr(
+                    'Следующий вариант ${entry.name}',
+                    'Next ${entry.name} shape',
+                  ),
                   onTap: onNextVariant,
                 ),
               ],
@@ -1088,7 +1153,10 @@ class ChordDiagramCanvas extends StatelessWidget {
       ),
     );
     if (excludeSemantics) return paint;
-    return Semantics(label: chord.describeAccessibility(), child: paint);
+    return Semantics(
+      label: chord.describeAccessibility(english: context.isEnglish),
+      child: paint,
+    );
   }
 }
 

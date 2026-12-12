@@ -72,6 +72,7 @@ class MidiTabImporter {
         <
           ({
             String name,
+            bool hasGeneratedName,
             int program,
             bool isGuitar,
             List<_RawTickNote> tickNotes,
@@ -245,9 +246,9 @@ class MidiTabImporter {
         if (allNotes.isNotEmpty) {
           final isGuitar = program >= 24 && program <= 31;
           parsedTracks.add((
-            name: (trackName?.trim().isNotEmpty ?? false)
-                ? trackName!.trim()
-                : _gmProgramLabel(program, parsedTracks.length + 1),
+            name:
+                trackName ?? _gmProgramLabel(program, parsedTracks.length + 1),
+            hasGeneratedName: trackName == null,
             program: program,
             isGuitar: isGuitar,
             tickNotes: allNotes,
@@ -260,6 +261,7 @@ class MidiTabImporter {
           final isGuitar = chProg >= 24 && chProg <= 31;
           parsedTracks.add((
             name: _gmProgramLabel(chProg, ch + 1),
+            hasGeneratedName: true,
             program: chProg,
             isGuitar: isGuitar,
             tickNotes: notesByChannel[ch]!,
@@ -317,6 +319,7 @@ class MidiTabImporter {
         TabTrack(
           id: 'track-${tabTracks.length}',
           name: uniqueName,
+          hasGeneratedName: item.hasGeneratedName,
           events: mapped.events,
           warnings: [
             'Импортировано из MIDI: табулатура построена автоматически.',
@@ -339,6 +342,7 @@ class MidiTabImporter {
       id: 'file-$filename',
       title: baseTitle.isEmpty ? filename : baseTitle,
       artist: 'Перевод из MIDI',
+      hasGeneratedArtist: true,
       source: filename,
       bpm: bpm,
       beatsPerBar: beatsPerBar,

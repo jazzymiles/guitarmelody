@@ -509,6 +509,7 @@ class AbcTabImporter {
       id: 'file-$filename',
       title: (title?.isNotEmpty ?? false) ? title! : fallbackTitle,
       artist: composer ?? 'Перевод из ABC',
+      hasGeneratedArtist: composer == null,
       source: filename,
       bpm: bpm,
       beatsPerBar: beatsPerBar,

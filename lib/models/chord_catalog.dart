@@ -3,16 +3,17 @@ import 'package:flutter/foundation.dart';
 import 'chord_diagram.dart';
 
 enum ChordCategory {
-  all('Все'),
-  major('Мажор'),
-  minor('Минор'),
-  dom7('Септ (7)'),
-  min7('Минорный 7'),
-  maj7('Большой maj7'),
+  all('Все', 'All'),
+  major('Мажор', 'Major'),
+  minor('Минор', 'Minor'),
+  dom7('Септ (7)', 'Dominant 7'),
+  min7('Минорный 7', 'Minor 7'),
+  maj7('Большой maj7', 'Major 7'),
   sus('Sus / Add'),
   extended('5 / 6 / 9 / Dim');
 
-  const ChordCategory(this.label);
+  const ChordCategory(this.label, [this.englishLabel]);
+  final String? englishLabel;
   final String label;
 }
 
@@ -37,6 +38,7 @@ class ChordCatalogEntry {
     required this.rootName,
     required this.suffix,
     required this.qualityLabel,
+    required this.englishQualityLabel,
     required this.category,
     required this.variants,
     required this.searchTokens,
@@ -47,6 +49,7 @@ class ChordCatalogEntry {
   final String rootName;
   final String suffix;
   final String qualityLabel;
+  final String englishQualityLabel;
   final ChordCategory category;
   final List<ChordVoicing> variants;
   final String searchTokens;
@@ -61,6 +64,8 @@ class ChordCatalogEntry {
     return searchTokens.contains(q) || searchTokens.contains(normalized);
   }
 }
+
+typedef _Label = ({String ru, String en});
 
 class ChordCatalog {
   static const _openMidi = <int>[40, 45, 50, 55, 59, 64];
@@ -100,166 +105,207 @@ class ChordCatalog {
     ChordRootInfo(pitchClass: 11, display: 'B', aliases: ['b', 'h', 'си']),
   ];
 
+  static const _open = (ru: 'Открытая позиция', en: 'Open position');
+  static const _openFifth = (ru: 'Открытая квинта', en: 'Open fifth');
   static const _curatedOpenShapes =
-      <String, List<({List<int> frets, String label})>>{
+      <String, List<({List<int> frets, _Label label})>>{
         'C': [
-          (frets: [-1, 3, 2, 0, 1, 0], label: 'Открытая позиция'),
-          (frets: [3, 3, 2, 0, 1, 0], label: 'Открытая с басом G'),
+          (frets: [-1, 3, 2, 0, 1, 0], label: _open),
+          (
+            frets: [3, 3, 2, 0, 1, 0],
+            label: (ru: 'Открытая с басом G', en: 'Open with G bass'),
+          ),
         ],
         'Cmaj7': [
-          (frets: [-1, 3, 2, 0, 0, 0], label: 'Открытая позиция'),
+          (frets: [-1, 3, 2, 0, 0, 0], label: _open),
         ],
         'C7': [
-          (frets: [-1, 3, 2, 3, 1, 0], label: 'Открытая позиция'),
+          (frets: [-1, 3, 2, 3, 1, 0], label: _open),
         ],
         'Cadd9': [
-          (frets: [-1, 3, 2, 0, 3, 0], label: 'Открытая позиция'),
-          (frets: [-1, 3, 2, 0, 3, 3], label: 'Плотная открытая'),
+          (frets: [-1, 3, 2, 0, 3, 0], label: _open),
+          (
+            frets: [-1, 3, 2, 0, 3, 3],
+            label: (ru: 'Плотная открытая', en: 'Full open shape'),
+          ),
         ],
         'Csus2': [
-          (frets: [-1, 3, 0, 0, 1, 3], label: 'Открытая позиция'),
+          (frets: [-1, 3, 0, 0, 1, 3], label: _open),
         ],
         'Csus4': [
-          (frets: [-1, 3, 3, 0, 1, 1], label: 'Открытая позиция'),
+          (frets: [-1, 3, 3, 0, 1, 1], label: _open),
         ],
         'D': [
-          (frets: [-1, -1, 0, 2, 3, 2], label: 'Открытая позиция'),
+          (frets: [-1, -1, 0, 2, 3, 2], label: _open),
         ],
         'Dm': [
-          (frets: [-1, -1, 0, 2, 3, 1], label: 'Открытая позиция'),
+          (frets: [-1, -1, 0, 2, 3, 1], label: _open),
         ],
         'D7': [
-          (frets: [-1, -1, 0, 2, 1, 2], label: 'Открытая позиция'),
+          (frets: [-1, -1, 0, 2, 1, 2], label: _open),
         ],
         'Dm7': [
-          (frets: [-1, -1, 0, 2, 1, 1], label: 'Открытая позиция'),
+          (frets: [-1, -1, 0, 2, 1, 1], label: _open),
         ],
         'Dmaj7': [
-          (frets: [-1, -1, 0, 2, 2, 2], label: 'Открытая позиция'),
+          (frets: [-1, -1, 0, 2, 2, 2], label: _open),
         ],
         'Dsus2': [
-          (frets: [-1, -1, 0, 2, 3, 0], label: 'Открытая позиция'),
+          (frets: [-1, -1, 0, 2, 3, 0], label: _open),
         ],
         'Dsus4': [
-          (frets: [-1, -1, 0, 2, 3, 3], label: 'Открытая позиция'),
+          (frets: [-1, -1, 0, 2, 3, 3], label: _open),
         ],
         'Dadd9': [
-          (frets: [-1, 5, 4, 2, 3, 0], label: 'Открытая позиция'),
-          (frets: [2, 0, 0, 2, 3, 0], label: 'Открытая с басом F♯'),
+          (frets: [-1, 5, 4, 2, 3, 0], label: _open),
+          (
+            frets: [2, 0, 0, 2, 3, 0],
+            label: (ru: 'Открытая с басом F♯', en: 'Open with F♯ bass'),
+          ),
         ],
         'D6': [
-          (frets: [-1, -1, 0, 2, 0, 2], label: 'Открытая позиция'),
+          (frets: [-1, -1, 0, 2, 0, 2], label: _open),
         ],
         'Dm6': [
-          (frets: [-1, -1, 0, 2, 0, 1], label: 'Открытая позиция'),
+          (frets: [-1, -1, 0, 2, 0, 1], label: _open),
         ],
         'D5': [
-          (frets: [-1, -1, 0, 2, 3, -1], label: 'Открытая квинта'),
+          (frets: [-1, -1, 0, 2, 3, -1], label: _openFifth),
         ],
         'E': [
-          (frets: [0, 2, 2, 1, 0, 0], label: 'Открытая позиция'),
+          (frets: [0, 2, 2, 1, 0, 0], label: _open),
         ],
         'Em': [
-          (frets: [0, 2, 2, 0, 0, 0], label: 'Открытая позиция'),
+          (frets: [0, 2, 2, 0, 0, 0], label: _open),
         ],
         'E7': [
-          (frets: [0, 2, 0, 1, 0, 0], label: 'Открытая позиция'),
-          (frets: [0, 2, 2, 1, 3, 0], label: 'Открытая с мизинцем D'),
+          (frets: [0, 2, 0, 1, 0, 0], label: _open),
+          (
+            frets: [0, 2, 2, 1, 3, 0],
+            label: (
+              ru: 'Открытая с мизинцем D',
+              en: 'Open with D on the pinky',
+            ),
+          ),
         ],
         'Em7': [
-          (frets: [0, 2, 0, 0, 0, 0], label: 'Открытая лёгкая'),
-          (frets: [0, 2, 2, 0, 3, 0], label: 'Открытая плотная'),
+          (
+            frets: [0, 2, 0, 0, 0, 0],
+            label: (ru: 'Открытая лёгкая', en: 'Easy open shape'),
+          ),
+          (
+            frets: [0, 2, 2, 0, 3, 0],
+            label: (ru: 'Открытая плотная', en: 'Full open shape'),
+          ),
         ],
         'Emaj7': [
-          (frets: [0, 2, 1, 1, 0, 0], label: 'Открытая позиция'),
+          (frets: [0, 2, 1, 1, 0, 0], label: _open),
         ],
         'Esus2': [
-          (frets: [0, 2, 4, 4, 0, 0], label: 'Открытая позиция'),
+          (frets: [0, 2, 4, 4, 0, 0], label: _open),
         ],
         'Esus4': [
-          (frets: [0, 2, 2, 2, 0, 0], label: 'Открытая позиция'),
+          (frets: [0, 2, 2, 2, 0, 0], label: _open),
         ],
         'Eadd9': [
-          (frets: [0, 2, 2, 1, 0, 2], label: 'Открытая позиция'),
+          (frets: [0, 2, 2, 1, 0, 2], label: _open),
         ],
         'E6': [
-          (frets: [0, 2, 2, 1, 2, 0], label: 'Открытая позиция'),
+          (frets: [0, 2, 2, 1, 2, 0], label: _open),
         ],
         'Em6': [
-          (frets: [0, 2, 2, 0, 2, 0], label: 'Открытая позиция'),
+          (frets: [0, 2, 2, 0, 2, 0], label: _open),
         ],
         'E9': [
-          (frets: [0, 2, 0, 1, 0, 2], label: 'Открытая позиция'),
+          (frets: [0, 2, 0, 1, 0, 2], label: _open),
         ],
         'E5': [
-          (frets: [0, 2, 2, -1, -1, -1], label: 'Открытая квинта'),
+          (frets: [0, 2, 2, -1, -1, -1], label: _openFifth),
         ],
         'F': [
-          (frets: [-1, -1, 3, 2, 1, 1], label: 'Малое баррэ (4 стр.)'),
+          (
+            frets: [-1, -1, 3, 2, 1, 1],
+            label: (ru: 'Малое баррэ (4 стр.)', en: 'Four-string barre'),
+          ),
         ],
         'Fmaj7': [
-          (frets: [-1, -1, 3, 2, 1, 0], label: 'Открытая позиция'),
-          (frets: [-1, 3, 3, 2, 1, 0], label: 'Открытая широкая'),
+          (frets: [-1, -1, 3, 2, 1, 0], label: _open),
+          (
+            frets: [-1, 3, 3, 2, 1, 0],
+            label: (ru: 'Открытая широкая', en: 'Wide open shape'),
+          ),
         ],
         'G': [
-          (frets: [3, 2, 0, 0, 0, 3], label: 'Открытая классическая'),
-          (frets: [3, 2, 0, 0, 3, 3], label: 'Открытая рок-форма'),
+          (
+            frets: [3, 2, 0, 0, 0, 3],
+            label: (ru: 'Открытая классическая', en: 'Classic open shape'),
+          ),
+          (
+            frets: [3, 2, 0, 0, 3, 3],
+            label: (ru: 'Открытая рок-форма', en: 'Open rock shape'),
+          ),
         ],
         'G7': [
-          (frets: [3, 2, 0, 0, 0, 1], label: 'Открытая позиция'),
+          (frets: [3, 2, 0, 0, 0, 1], label: _open),
         ],
         'Gmaj7': [
-          (frets: [3, 2, 0, 0, 0, 2], label: 'Открытая позиция'),
+          (frets: [3, 2, 0, 0, 0, 2], label: _open),
         ],
         'Gsus4': [
-          (frets: [3, 3, 0, 0, 1, 3], label: 'Открытая позиция'),
+          (frets: [3, 3, 0, 0, 1, 3], label: _open),
         ],
         'Gadd9': [
-          (frets: [3, 0, 0, 2, 0, 3], label: 'Открытая позиция'),
+          (frets: [3, 0, 0, 2, 0, 3], label: _open),
         ],
         'G6': [
-          (frets: [3, 2, 0, 0, 0, 0], label: 'Открытая позиция'),
+          (frets: [3, 2, 0, 0, 0, 0], label: _open),
         ],
         'A': [
-          (frets: [-1, 0, 2, 2, 2, 0], label: 'Открытая позиция'),
+          (frets: [-1, 0, 2, 2, 2, 0], label: _open),
         ],
         'Am': [
-          (frets: [-1, 0, 2, 2, 1, 0], label: 'Открытая позиция'),
+          (frets: [-1, 0, 2, 2, 1, 0], label: _open),
         ],
         'A7': [
-          (frets: [-1, 0, 2, 0, 2, 0], label: 'Открытая позиция'),
-          (frets: [-1, 0, 2, 2, 2, 3], label: 'Открытая с высокой G'),
+          (frets: [-1, 0, 2, 0, 2, 0], label: _open),
+          (
+            frets: [-1, 0, 2, 2, 2, 3],
+            label: (ru: 'Открытая с высокой G', en: 'Open with high G'),
+          ),
         ],
         'Am7': [
-          (frets: [-1, 0, 2, 0, 1, 0], label: 'Открытая позиция'),
-          (frets: [-1, 0, 2, 2, 1, 3], label: 'Открытая с высокой G'),
+          (frets: [-1, 0, 2, 0, 1, 0], label: _open),
+          (
+            frets: [-1, 0, 2, 2, 1, 3],
+            label: (ru: 'Открытая с высокой G', en: 'Open with high G'),
+          ),
         ],
         'Amaj7': [
-          (frets: [-1, 0, 2, 1, 2, 0], label: 'Открытая позиция'),
+          (frets: [-1, 0, 2, 1, 2, 0], label: _open),
         ],
         'Asus2': [
-          (frets: [-1, 0, 2, 2, 0, 0], label: 'Открытая позиция'),
+          (frets: [-1, 0, 2, 2, 0, 0], label: _open),
         ],
         'Asus4': [
-          (frets: [-1, 0, 2, 2, 3, 0], label: 'Открытая позиция'),
+          (frets: [-1, 0, 2, 2, 3, 0], label: _open),
         ],
         'Aadd9': [
-          (frets: [-1, 0, 2, 4, 2, 0], label: 'Открытая позиция'),
+          (frets: [-1, 0, 2, 4, 2, 0], label: _open),
         ],
         'A6': [
-          (frets: [-1, 0, 2, 2, 2, 2], label: 'Открытая позиция'),
+          (frets: [-1, 0, 2, 2, 2, 2], label: _open),
         ],
         'Am6': [
-          (frets: [-1, 0, 2, 2, 1, 2], label: 'Открытая позиция'),
+          (frets: [-1, 0, 2, 2, 1, 2], label: _open),
         ],
         'A9': [
-          (frets: [-1, 0, 2, 4, 2, 3], label: 'Открытая позиция'),
+          (frets: [-1, 0, 2, 4, 2, 3], label: _open),
         ],
         'A5': [
-          (frets: [-1, 0, 2, 2, -1, -1], label: 'Открытая квинта'),
+          (frets: [-1, 0, 2, 2, -1, -1], label: _openFifth),
         ],
         'B7': [
-          (frets: [-1, 2, 1, 2, 0, 2], label: 'Открытая позиция'),
+          (frets: [-1, 2, 1, 2, 0, 2], label: _open),
         ],
       };
 
@@ -267,7 +313,7 @@ class ChordCatalog {
       <
         ({
           String suffix,
-          String label,
+          _Label label,
           ChordCategory category,
           String keywords,
           List<int>? eShape,
@@ -277,7 +323,7 @@ class ChordCatalog {
       >[
         (
           suffix: '',
-          label: 'Мажорное трезвучие',
+          label: (ru: 'Мажорное трезвучие', en: 'Major triad'),
           category: ChordCategory.major,
           keywords: 'major мажор',
           eShape: [0, 2, 2, 1, 0, 0],
@@ -286,7 +332,7 @@ class ChordCatalog {
         ),
         (
           suffix: 'm',
-          label: 'Минорное трезвучие',
+          label: (ru: 'Минорное трезвучие', en: 'Minor triad'),
           category: ChordCategory.minor,
           keywords: 'minor минор min',
           eShape: [0, 2, 2, 0, 0, 0],
@@ -295,7 +341,7 @@ class ChordCatalog {
         ),
         (
           suffix: '7',
-          label: 'Доминантсептаккорд',
+          label: (ru: 'Доминантсептаккорд', en: 'Dominant seventh'),
           category: ChordCategory.dom7,
           keywords: 'dom7 септ септаккорд 7',
           eShape: [0, 2, 0, 1, 0, 0],
@@ -304,7 +350,7 @@ class ChordCatalog {
         ),
         (
           suffix: 'm7',
-          label: 'Малый минорный септаккорд',
+          label: (ru: 'Малый минорный септаккорд', en: 'Minor seventh'),
           category: ChordCategory.min7,
           keywords: 'min7 минорный септ m7',
           eShape: [0, 2, 0, 0, 0, 0],
@@ -313,7 +359,7 @@ class ChordCatalog {
         ),
         (
           suffix: 'maj7',
-          label: 'Большой мажорный септаккорд',
+          label: (ru: 'Большой мажорный септаккорд', en: 'Major seventh'),
           category: ChordCategory.maj7,
           keywords: 'maj7 большой мажорный джаз',
           eShape: [0, -1, 1, 1, 0, -1],
@@ -322,7 +368,7 @@ class ChordCatalog {
         ),
         (
           suffix: 'sus2',
-          label: 'Задержание секунды',
+          label: (ru: 'Задержание секунды', en: 'Suspended second'),
           category: ChordCategory.sus,
           keywords: 'sus2 сус2 задержание',
           eShape: [0, 2, 4, 4, 0, 0],
@@ -331,7 +377,7 @@ class ChordCatalog {
         ),
         (
           suffix: 'sus4',
-          label: 'Задержание кварты',
+          label: (ru: 'Задержание кварты', en: 'Suspended fourth'),
           category: ChordCategory.sus,
           keywords: 'sus4 сус4 задержание',
           eShape: [0, 2, 2, 2, 0, 0],
@@ -340,7 +386,7 @@ class ChordCatalog {
         ),
         (
           suffix: 'add9',
-          label: 'Трезвучие с добавленной ноной',
+          label: (ru: 'Трезвучие с добавленной ноной', en: 'Added ninth'),
           category: ChordCategory.sus,
           keywords: 'add9 нона адд9',
           eShape: [0, 2, 2, 1, 0, 2],
@@ -349,7 +395,7 @@ class ChordCatalog {
         ),
         (
           suffix: '5',
-          label: 'Квинтаккорд (Power Chord)',
+          label: (ru: 'Квинтаккорд (Power Chord)', en: 'Power chord'),
           category: ChordCategory.extended,
           keywords: 'power квинта 5 рок',
           eShape: [0, 2, 2, -1, -1, -1],
@@ -358,7 +404,7 @@ class ChordCatalog {
         ),
         (
           suffix: '6',
-          label: 'Мажорный секстаккорд',
+          label: (ru: 'Мажорный секстаккорд', en: 'Major sixth'),
           category: ChordCategory.extended,
           keywords: '6 секстаккорд мажор6',
           eShape: [0, 2, 2, 1, 2, 0],
@@ -367,7 +413,7 @@ class ChordCatalog {
         ),
         (
           suffix: 'm6',
-          label: 'Минорный секстаккорд',
+          label: (ru: 'Минорный секстаккорд', en: 'Minor sixth'),
           category: ChordCategory.extended,
           keywords: 'm6 минорный секстаккорд',
           eShape: [0, 2, 2, 0, 2, 0],
@@ -376,7 +422,7 @@ class ChordCatalog {
         ),
         (
           suffix: '9',
-          label: 'Нонаккорд',
+          label: (ru: 'Нонаккорд', en: 'Dominant ninth'),
           category: ChordCategory.extended,
           keywords: '9 нонаккорд фанк блюз',
           eShape: [0, 2, 0, 1, 0, 2],
@@ -385,7 +431,7 @@ class ChordCatalog {
         ),
         (
           suffix: 'dim',
-          label: 'Уменьшённое трезвучие',
+          label: (ru: 'Уменьшённое трезвучие', en: 'Diminished triad'),
           category: ChordCategory.extended,
           keywords: 'dim уменьшенный дим',
           eShape: null,
@@ -394,7 +440,7 @@ class ChordCatalog {
         ),
       ];
 
-  static ChordVoicing _makeVoicing(String name, List<int> frets, String label) {
+  static ChordVoicing _makeVoicing(String name, List<int> frets, _Label label) {
     final midis = <int>[];
     for (var i = 0; i < 6; i++) {
       if (frets[i] >= 0) midis.add(_openMidi[i] + frets[i]);
@@ -403,7 +449,8 @@ class ChordCatalog {
       name: name,
       frets: List<int>.unmodifiable(frets),
       midiNotes: List<int>.unmodifiable(midis),
-      variantLabel: label,
+      variantLabel: label.ru,
+      englishVariantLabel: label.en,
     );
   }
 
@@ -442,7 +489,7 @@ class ChordCatalog {
         final variants = <ChordVoicing>[];
         final seenKeys = <String>{};
 
-        void addVariant(List<int> frets, String label) {
+        void addVariant(List<int> frets, _Label label) {
           final key = frets.join(',');
           if (seenKeys.add(key)) {
             variants.add(_makeVoicing(chordName, frets, label));
@@ -460,20 +507,29 @@ class ChordCatalog {
         if (spec.suffix == '9') {
           final r5 = fret5 == 0 ? 12 : fret5;
           if (r5 >= 2 && r5 <= 12) {
-            addVariant([-1, r5, r5 - 1, r5, r5, r5], 'От 5-й струны · $r5 лад');
+            addVariant(
+              [-1, r5, r5 - 1, r5, r5, r5],
+              (ru: 'От 5-й струны · $r5 лад', en: 'String 5 · Fret $r5'),
+            );
           }
         }
 
         // Candidate movable positions sorted by comfortable fret region
         final movableCandidates =
-            <({int minFret, List<int> frets, String label})>[];
+            <({int minFret, List<int> frets, _Label label})>[];
 
         if (spec.eShape != null) {
           final shifted = _transposeTemplate(spec.eShape!, shift6);
           if (shifted != null) {
             final label = spec.eShape!.where((f) => f == 0).length >= 3
-                ? 'Баррэ от 6-й стр. · $shift6 лад'
-                : 'От 6-й струны · $shift6 лад';
+                ? (
+                    ru: 'Баррэ от 6-й стр. · $shift6 лад',
+                    en: 'Barre from string 6 · Fret $shift6',
+                  )
+                : (
+                    ru: 'От 6-й струны · $shift6 лад',
+                    en: 'String 6 · Fret $shift6',
+                  );
             movableCandidates.add((
               minFret: shift6,
               frets: shifted,
@@ -486,8 +542,14 @@ class ChordCatalog {
           final shifted = _transposeTemplate(spec.aShape!, shift5);
           if (shifted != null) {
             final label = spec.aShape!.where((f) => f == 0).length >= 2
-                ? 'Баррэ от 5-й стр. · $shift5 лад'
-                : 'От 5-й струны · $shift5 лад';
+                ? (
+                    ru: 'Баррэ от 5-й стр. · $shift5 лад',
+                    en: 'Barre from string 5 · Fret $shift5',
+                  )
+                : (
+                    ru: 'От 5-й струны · $shift5 лад',
+                    en: 'String 5 · Fret $shift5',
+                  );
             movableCandidates.add((
               minFret: shift5,
               frets: shifted,
@@ -502,7 +564,10 @@ class ChordCatalog {
             movableCandidates.add((
               minFret: shift4,
               frets: shifted,
-              label: 'Верхние струны · $shift4 лад',
+              label: (
+                ru: 'Верхние струны · $shift4 лад',
+                en: 'Upper strings · Fret $shift4',
+              ),
             ));
           }
         }
@@ -521,7 +586,9 @@ class ChordCatalog {
             chordName.toLowerCase().replaceAll('♯', '#').replaceAll('♭', 'b'),
           )
           ..write(' ')
-          ..write(spec.label.toLowerCase())
+          ..write(spec.label.ru.toLowerCase())
+          ..write(' ')
+          ..write(spec.label.en.toLowerCase())
           ..write(' ')
           ..write(spec.keywords.toLowerCase());
         for (final alias in root.aliases) {
@@ -537,7 +604,8 @@ class ChordCatalog {
             rootPitchClass: root.pitchClass,
             rootName: root.display,
             suffix: spec.suffix,
-            qualityLabel: spec.label,
+            qualityLabel: spec.label.ru,
+            englishQualityLabel: spec.label.en,
             category: spec.category,
             variants: List<ChordVoicing>.unmodifiable(variants),
             searchTokens: searchBuf.toString(),

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../l10n/app_strings.dart';
 import '../services/audio_input.dart';
 import 'palette.dart';
 
@@ -21,6 +22,8 @@ Future<void> showStudioSettings(
   required Future<void> Function(PlaybackSound) onPlaybackSoundChanged,
   Future<void> Function()? onPickSoundFont,
   Future<void> Function()? onClearSoundFont,
+  AppLanguage language = AppLanguage.system,
+  ValueChanged<AppLanguage>? onLanguageChanged,
   bool metronome = false,
   bool countIn = false,
   bool arpeggiateChords = false,
@@ -28,33 +31,54 @@ Future<void> showStudioSettings(
   ValueChanged<bool>? onCountInChanged,
   ValueChanged<bool>? onArpeggiateChordsChanged,
   SettingsSection initialSection = SettingsSection.input,
-}) => showDialog<void>(
-  context: context,
-  builder: (context) => _StudioSettings(
-    audio: audio,
-    theme: theme,
-    accent: accent,
-    noiseGate: noiseGate,
-    onThemeChanged: onThemeChanged,
-    onAccentChanged: onAccentChanged,
-    onNoiseGateChanged: onNoiseGateChanged,
-    onChanged: onChanged,
-    onPlaybackSoundChanged: onPlaybackSoundChanged,
-    onPickSoundFont: onPickSoundFont,
-    onClearSoundFont: onClearSoundFont,
-    metronome: metronome,
-    countIn: countIn,
-    arpeggiateChords: arpeggiateChords,
-    onMetronomeChanged: onMetronomeChanged,
-    onCountInChanged: onCountInChanged,
-    onArpeggiateChordsChanged: onArpeggiateChordsChanged,
-    initialSection: initialSection,
+}) => Navigator.of(context, rootNavigator: true).push<void>(
+  _SettingsRoute(
+    context: context,
+    builder: (context) => _StudioSettings(
+      audio: audio,
+      language: language,
+      onLanguageChanged: onLanguageChanged,
+      theme: theme,
+      accent: accent,
+      noiseGate: noiseGate,
+      onThemeChanged: onThemeChanged,
+      onAccentChanged: onAccentChanged,
+      onNoiseGateChanged: onNoiseGateChanged,
+      onChanged: onChanged,
+      onPlaybackSoundChanged: onPlaybackSoundChanged,
+      onPickSoundFont: onPickSoundFont,
+      onClearSoundFont: onClearSoundFont,
+      metronome: metronome,
+      countIn: countIn,
+      arpeggiateChords: arpeggiateChords,
+      onMetronomeChanged: onMetronomeChanged,
+      onCountInChanged: onCountInChanged,
+      onArpeggiateChordsChanged: onArpeggiateChordsChanged,
+      initialSection: initialSection,
+    ),
   ),
 );
+
+// DialogRoute normally captures its dismiss label at construction. The user
+// can change languages while this dialog is still open, including in VoiceOver.
+class _SettingsRoute extends DialogRoute<void> {
+  _SettingsRoute({required super.context, required super.builder})
+    : super(traversalEdgeBehavior: TraversalEdgeBehavior.closedLoop);
+
+  @override
+  String? get barrierLabel {
+    final context = navigator?.context;
+    return context == null
+        ? super.barrierLabel
+        : MaterialLocalizations.of(context).modalBarrierDismissLabel;
+  }
+}
 
 class _StudioSettings extends StatefulWidget {
   const _StudioSettings({
     required this.audio,
+    required this.language,
+    required this.onLanguageChanged,
     required this.theme,
     required this.accent,
     required this.noiseGate,
@@ -75,6 +99,8 @@ class _StudioSettings extends StatefulWidget {
   });
 
   final AudioInput audio;
+  final AppLanguage language;
+  final ValueChanged<AppLanguage>? onLanguageChanged;
   final ThemeMode theme;
   final Color accent;
   final double noiseGate;
@@ -99,6 +125,7 @@ class _StudioSettings extends StatefulWidget {
 
 class _StudioSettingsState extends State<_StudioSettings> {
   late SettingsSection section = widget.initialSection;
+  late AppLanguage language = widget.language;
   late ThemeMode theme = widget.theme;
   late Color accent = widget.accent;
   late double noiseGate = widget.noiseGate;
@@ -151,7 +178,7 @@ class _StudioSettingsState extends State<_StudioSettings> {
                     Padding(
                       padding: const EdgeInsets.fromLTRB(8, 0, 8, 16),
                       child: Text(
-                        'Настройки',
+                        context.tr('Настройки', 'Settings'),
                         style: TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.w700,
@@ -162,7 +189,7 @@ class _StudioSettingsState extends State<_StudioSettings> {
                     ),
                     _SidebarNavItem(
                       icon: Icons.cable_rounded,
-                      label: 'Гитара и вход',
+                      label: context.tr('Гитара и вход', 'Guitar input'),
                       selected: section == SettingsSection.input,
                       accent: accent,
                       onTap: () =>
@@ -171,7 +198,7 @@ class _StudioSettingsState extends State<_StudioSettings> {
                     const SizedBox(height: 4),
                     _SidebarNavItem(
                       icon: Icons.volume_up_rounded,
-                      label: 'Воспроизведение',
+                      label: context.tr('Воспроизведение', 'Playback'),
                       selected: section == SettingsSection.playback,
                       accent: accent,
                       onTap: () =>
@@ -180,7 +207,7 @@ class _StudioSettingsState extends State<_StudioSettings> {
                     const SizedBox(height: 4),
                     _SidebarNavItem(
                       icon: Icons.palette_outlined,
-                      label: 'Оформление',
+                      label: context.tr('Оформление', 'Appearance'),
                       selected: section == SettingsSection.appearance,
                       accent: accent,
                       onTap: () =>
@@ -190,7 +217,10 @@ class _StudioSettingsState extends State<_StudioSettings> {
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 8),
                       child: Text(
-                        'Звук обрабатывается локально на Mac.',
+                        context.tr(
+                          'Звук обрабатывается локально на Mac.',
+                          'Audio is processed locally on your Mac.',
+                        ),
                         style: TextStyle(
                           fontSize: 11,
                           height: 1.35,
@@ -219,11 +249,18 @@ class _StudioSettingsState extends State<_StudioSettings> {
                                 children: [
                                   Text(
                                     switch (section) {
-                                      SettingsSection.input =>
+                                      SettingsSection.input => context.tr(
                                         'Подключение гитары',
-                                      SettingsSection.playback => 'Звук и ритм',
-                                      SettingsSection.appearance =>
+                                        'Connect your guitar',
+                                      ),
+                                      SettingsSection.playback => context.tr(
+                                        'Звук и ритм',
+                                        'Sound and rhythm',
+                                      ),
+                                      SettingsSection.appearance => context.tr(
                                         'Внешний вид',
+                                        'Interface',
+                                      ),
                                     },
                                     style: TextStyle(
                                       fontSize: 17,
@@ -233,25 +270,25 @@ class _StudioSettingsState extends State<_StudioSettings> {
                                     ),
                                   ),
                                   const SizedBox(height: 2),
-                                  Text(
-                                    switch (section) {
-                                      SettingsSection.input =>
-                                        'Аудиоинтерфейс, проверка сигнала и распознавание нот',
-                                      SettingsSection.playback =>
-                                        'Гитарный тембр, внешний SoundFont и метроном',
-                                      SettingsSection.appearance =>
-                                        'Тема окна и акцентный цвет элементов',
-                                    },
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: c.muted,
+                                  Text(switch (section) {
+                                    SettingsSection.input => context.tr(
+                                      'Аудиоинтерфейс, проверка сигнала и распознавание нот',
+                                      'Audio interface, signal check and note recognition',
                                     ),
-                                  ),
+                                    SettingsSection.playback => context.tr(
+                                      'Гитарный тембр, внешний SoundFont и метроном',
+                                      'Guitar sound, custom SoundFont and metronome',
+                                    ),
+                                    SettingsSection.appearance => context.tr(
+                                      'Язык, тема окна и акцентный цвет элементов',
+                                      'Language, theme and accent color',
+                                    ),
+                                  }, style: TextStyle(fontSize: 12, color: c.muted)),
                                 ],
                               ),
                             ),
                             IconButton(
-                              tooltip: 'Закрыть',
+                              tooltip: context.tr('Закрыть', 'Close'),
                               onPressed: () => Navigator.pop(context),
                               style: IconButton.styleFrom(
                                 backgroundColor: c.surfaceSubtle,
@@ -319,7 +356,7 @@ class _StudioSettingsState extends State<_StudioSettings> {
 
         // Group 1: Live Signal Check & Activation
         _SettingsGroup(
-          title: 'ПРОВЕРКА СИГНАЛА',
+          title: context.tr('ПРОВЕРКА СИГНАЛА', 'SIGNAL CHECK'),
           children: [
             Padding(
               padding: const EdgeInsets.all(14),
@@ -352,12 +389,12 @@ class _StudioSettingsState extends State<_StudioSettings> {
                           ),
                     label: Text(
                       audio.isStarting
-                          ? 'Подключение…'
+                          ? context.tr('Подключение…', 'Connecting…')
                           : audio.isRunning
-                          ? 'Выключить вход'
+                          ? context.tr('Выключить вход', 'Disable input')
                           : inputError != null
-                          ? 'Повторить подключение'
-                          : 'Включить вход',
+                          ? context.tr('Повторить подключение', 'Reconnect')
+                          : context.tr('Включить вход', 'Enable input'),
                     ),
                   ),
                   const SizedBox(width: 16),
@@ -371,10 +408,19 @@ class _StudioSettingsState extends State<_StudioSettings> {
                             Flexible(
                               child: Text(
                                 (audio.reading?.peak ?? 0) > .97
-                                    ? 'Перегруз — убавьте Gain на карте'
+                                    ? context.tr(
+                                        'Перегруз — убавьте Gain на карте',
+                                        'Clipping — lower the input gain',
+                                      )
                                     : audio.isRunning
-                                    ? 'Сыграйте открытую струну для проверки'
-                                    : 'Аудиовход выключен',
+                                    ? context.tr(
+                                        'Сыграйте открытую струну для проверки',
+                                        'Play an open string to test',
+                                      )
+                                    : context.tr(
+                                        'Аудиовход выключен',
+                                        'Audio input is off',
+                                      ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
@@ -398,7 +444,10 @@ class _StudioSettingsState extends State<_StudioSettings> {
                         ),
                         const SizedBox(height: 7),
                         Semantics(
-                          label: 'Уровень входного сигнала',
+                          label: context.tr(
+                            'Уровень входного сигнала',
+                            'Input level',
+                          ),
                           child: ClipRRect(
                             borderRadius: BorderRadius.circular(4),
                             child: LinearProgressIndicator(
@@ -426,11 +475,17 @@ class _StudioSettingsState extends State<_StudioSettings> {
 
         // Group 2: Hardware Device, Channel & Noise Gate
         _SettingsGroup(
-          title: 'УСТРОЙСТВО И ЧУВСТВИТЕЛЬНОСТЬ',
+          title: context.tr(
+            'УСТРОЙСТВО И ЧУВСТВИТЕЛЬНОСТЬ',
+            'DEVICE AND SENSITIVITY',
+          ),
           children: [
             _SettingsRow(
-              title: 'Аудиовход',
-              subtitle: 'Hi-Z / Instrument In или микрофон',
+              title: context.tr('Аудиовход', 'Audio input'),
+              subtitle: context.tr(
+                'Hi-Z / Instrument In или микрофон',
+                'Hi-Z instrument input or microphone',
+              ),
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -442,7 +497,9 @@ class _StudioSettingsState extends State<_StudioSettings> {
                         audio.devices.isNotEmpty,
                     currentLabel:
                         selected?.name ??
-                        (refreshing ? 'Поиск устройств…' : 'Нет устройств'),
+                        (refreshing
+                            ? context.tr('Поиск устройств…', 'Finding devices…')
+                            : context.tr('Нет устройств', 'No devices')),
                     items: [
                       for (final device in audio.devices)
                         (value: device.id, label: device.name),
@@ -460,7 +517,10 @@ class _StudioSettingsState extends State<_StudioSettings> {
                   ),
                   const SizedBox(width: 6),
                   IconButton(
-                    tooltip: 'Обновить устройства',
+                    tooltip: context.tr(
+                      'Обновить устройства',
+                      'Refresh devices',
+                    ),
                     onPressed: refreshing ? null : _refreshDevices,
                     style: IconButton.styleFrom(
                       backgroundColor: c.paper,
@@ -483,15 +543,24 @@ class _StudioSettingsState extends State<_StudioSettings> {
             ),
             Divider(height: 1, indent: 14, endIndent: 14, color: c.line),
             _SettingsRow(
-              title: 'Канал',
-              subtitle: 'Инструментальный вход карты',
+              title: context.tr('Канал', 'Channel'),
+              subtitle: context.tr(
+                'Инструментальный вход карты',
+                'Instrument input on your interface',
+              ),
               trailing: _StudioSelectButton<int>(
                 width: 132,
                 enabled: !audio.isStarting && selected != null,
-                currentLabel: 'Вход ${activeChannel + 1}',
+                currentLabel: context.tr(
+                  'Вход ${activeChannel + 1}',
+                  'Input ${activeChannel + 1}',
+                ),
                 items: [
                   for (var idx = 0; idx < channels; idx++)
-                    (value: idx, label: 'Вход ${idx + 1}'),
+                    (
+                      value: idx,
+                      label: context.tr('Вход ${idx + 1}', 'Input ${idx + 1}'),
+                    ),
                 ],
                 selectedValue: activeChannel,
                 onSelected: (value) async {
@@ -512,7 +581,10 @@ class _StudioSettingsState extends State<_StudioSettings> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
-                        'Порог шума (Noise Gate)',
+                        context.tr(
+                          'Порог шума (Noise Gate)',
+                          'Noise gate threshold',
+                        ),
                         style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
@@ -532,7 +604,10 @@ class _StudioSettingsState extends State<_StudioSettings> {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    'Отсекает фоновый гул в паузах между нотами',
+                    context.tr(
+                      'Отсекает фоновый гул в паузах между нотами',
+                      'Filters out background hum between notes',
+                    ),
                     style: TextStyle(fontSize: 11.5, color: c.muted),
                   ),
                   SliderTheme(
@@ -562,12 +637,17 @@ class _StudioSettingsState extends State<_StudioSettings> {
         if (widget.onArpeggiateChordsChanged != null) ...[
           const SizedBox(height: 16),
           _SettingsGroup(
-            title: 'РАСПОЗНАВАНИЕ АККОРДОВ',
+            title: context.tr('РАСПОЗНАВАНИЕ АККОРДОВ', 'CHORD RECOGNITION'),
             children: [
               _SettingsSwitchRow(
-                title: 'Проверять аккорды по одной ноте (перебором)',
-                subtitle:
-                    'Выключено: аккорд проверяется целиком боем по основным тонам созвучия. Включите для поочерёдной проверки каждой струны.',
+                title: context.tr(
+                  'Проверять аккорды по одной ноте (перебором)',
+                  'Check chords one note at a time',
+                ),
+                subtitle: context.tr(
+                  'Выключено: аккорд проверяется целиком боем по основным тонам созвучия. Включите для поочерёдной проверки каждой струны.',
+                  'Turn this on to check each string as you pick it. Leave it off to check the main notes of a strummed chord together.',
+                ),
                 value: arpeggiateChords,
                 onChanged: (value) {
                   setState(() => arpeggiateChords = value);
@@ -587,10 +667,13 @@ class _StudioSettingsState extends State<_StudioSettings> {
         audio.availablePlaybackSounds.contains(audio.playbackSound)
         ? audio.playbackSound
         : PlaybackSound.acoustic;
-    final activeLabel =
-        activeSound == PlaybackSound.custom && audio.customSoundFontName != null
-        ? 'Свой SoundFont: ${audio.customSoundFontName}'
-        : activeSound.label;
+    String soundLabel(PlaybackSound sound) =>
+        sound == PlaybackSound.custom && audio.customSoundFontName != null
+        ? context.tr(
+            'Свой SoundFont: ${audio.customSoundFontName}',
+            'Custom SoundFont · ${audio.customSoundFontName}',
+          )
+        : context.message(sound.label);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -600,26 +683,22 @@ class _StudioSettingsState extends State<_StudioSettings> {
           const SizedBox(height: 12),
         ],
         _SettingsGroup(
-          title: 'ГИТАРНЫЙ ТЕМБР',
+          title: context.tr('ГИТАРНЫЙ ТЕМБР', 'GUITAR SOUND'),
           children: [
             _SettingsRow(
-              title: 'Тембр',
-              subtitle: 'Звук партии и аккордов',
+              title: context.tr('Тембр', 'Sound'),
+              subtitle: context.tr(
+                'Звук партии и аккордов',
+                'For tracks and chords',
+              ),
               trailing: _StudioSelectButton<PlaybackSound>(
                 key: const ValueKey('settings-sound-selector'),
                 width: 248,
                 enabled: !audio.isChangingPlaybackSound,
-                currentLabel: activeLabel,
+                currentLabel: soundLabel(activeSound),
                 items: [
                   for (final sound in audio.availablePlaybackSounds)
-                    (
-                      value: sound,
-                      label:
-                          sound == PlaybackSound.custom &&
-                              audio.customSoundFontName != null
-                          ? 'Свой SoundFont: ${audio.customSoundFontName}'
-                          : sound.label,
-                    ),
+                    (value: sound, label: soundLabel(sound)),
                 ],
                 selectedValue: activeSound,
                 onSelected: (sound) {
@@ -629,8 +708,11 @@ class _StudioSettingsState extends State<_StudioSettings> {
             ),
             Divider(height: 1, indent: 14, endIndent: 14, color: c.line),
             _SettingsRow(
-              title: 'Проверка звучания',
-              subtitle: 'Открытый аккорд Em выбранным инструментом',
+              title: context.tr('Проверка звучания', 'Sound check'),
+              subtitle: context.tr(
+                'Открытый аккорд Em выбранным инструментом',
+                'An open Em chord with the selected sound',
+              ),
               trailing: OutlinedButton.icon(
                 style: OutlinedButton.styleFrom(backgroundColor: c.paper),
                 onPressed: audio.isChangingPlaybackSound
@@ -650,25 +732,34 @@ class _StudioSettingsState extends State<_StudioSettings> {
                     : const Icon(Icons.volume_up_rounded, size: 17),
                 label: Text(
                   audio.isChangingPlaybackSound
-                      ? 'Загрузка…'
-                      : 'Послушать звук',
+                      ? context.tr('Загрузка…', 'Loading…')
+                      : context.tr('Послушать звук', 'Preview sound'),
                 ),
               ),
             ),
             if (widget.onPickSoundFont != null) ...[
               Divider(height: 1, indent: 14, endIndent: 14, color: c.line),
               _SettingsRow(
-                title: 'Внешний банк (.sf2)',
+                title: context.tr(
+                  'Внешний банк (.sf2)',
+                  'Custom SoundFont (.sf2)',
+                ),
                 subtitle:
                     audio.customSoundFontName ??
-                    'Подключите собственный гитарный SoundFont',
+                    context.tr(
+                      'Подключите собственный гитарный SoundFont',
+                      'Load your own guitar SoundFont',
+                    ),
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     if (audio.customSoundFontName != null &&
                         widget.onClearSoundFont != null) ...[
                       IconButton(
-                        tooltip: 'Убрать ${audio.customSoundFontName}',
+                        tooltip: context.tr(
+                          'Убрать ${audio.customSoundFontName}',
+                          'Remove ${audio.customSoundFontName}',
+                        ),
                         onPressed: audio.isChangingPlaybackSound
                             ? null
                             : () => unawaited(widget.onClearSoundFont!()),
@@ -694,7 +785,7 @@ class _StudioSettingsState extends State<_StudioSettings> {
                           ? null
                           : () => unawaited(widget.onPickSoundFont!()),
                       icon: const Icon(Icons.folder_open_outlined, size: 16),
-                      label: const Text('Загрузить .sf2…'),
+                      label: Text(context.tr('Загрузить .sf2…', 'Load .sf2…')),
                     ),
                   ],
                 ),
@@ -706,12 +797,15 @@ class _StudioSettingsState extends State<_StudioSettings> {
             widget.onCountInChanged != null) ...[
           const SizedBox(height: 16),
           _SettingsGroup(
-            title: 'РИТМ И ОТСЧЁТ',
+            title: context.tr('РИТМ И ОТСЧЁТ', 'RHYTHM AND COUNT-IN'),
             children: [
               if (widget.onMetronomeChanged != null)
                 _SettingsSwitchRow(
-                  title: 'Метроном',
-                  subtitle: 'Ровный клик по долям такта во время практики',
+                  title: context.tr('Метроном', 'Metronome'),
+                  subtitle: context.tr(
+                    'Ровный клик по долям такта во время практики',
+                    'Play a click on each beat during practice',
+                  ),
                   value: metronome,
                   onChanged: (value) {
                     setState(() => metronome = value);
@@ -724,8 +818,11 @@ class _StudioSettingsState extends State<_StudioSettings> {
                 Divider(height: 1, indent: 14, endIndent: 14, color: c.line),
               if (widget.onCountInChanged != null)
                 _SettingsSwitchRow(
-                  title: 'Отсчёт перед стартом',
-                  subtitle: 'Один такт отсчёта перед началом игры',
+                  title: context.tr('Отсчёт перед стартом', 'Count-in'),
+                  subtitle: context.tr(
+                    'Один такт отсчёта перед началом игры',
+                    'Count one bar before you start playing',
+                  ),
                   value: countIn,
                   onChanged: (value) {
                     setState(() => countIn = value);
@@ -741,6 +838,12 @@ class _StudioSettingsState extends State<_StudioSettings> {
   }
 
   Widget _appearance(BuildContext context, StudioColors c) {
+    String languageLabel(AppLanguage value) => switch (value) {
+      AppLanguage.system => context.tr('Как в macOS', 'System default'),
+      AppLanguage.english => 'English',
+      AppLanguage.russian => 'Русский',
+    };
+
     final pairs = <List<StudioSchemePreset>>[];
     for (var i = 0; i < studioSchemePresets.length; i += 2) {
       pairs.add(
@@ -755,11 +858,36 @@ class _StudioSettingsState extends State<_StudioSettings> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _SettingsGroup(
-          title: 'РЕЖИМ ТЕМЫ',
+          title: context.tr('ЯЗЫК И ТЕМА', 'LANGUAGE AND THEME'),
           children: [
+            if (widget.onLanguageChanged != null) ...[
+              _SettingsRow(
+                title: context.tr('Язык', 'Language'),
+                trailing: _StudioSelectButton<AppLanguage>(
+                  key: const ValueKey('settings-language-selector'),
+                  width: 168,
+                  enabled: true,
+                  currentLabel: languageLabel(language),
+                  items: [
+                    for (final value in AppLanguage.values)
+                      (value: value, label: languageLabel(value)),
+                  ],
+                  selectedValue: language,
+                  onSelected: (value) {
+                    setState(() => language = value);
+                    widget.onLanguageChanged!(value);
+                    widget.onChanged();
+                  },
+                ),
+              ),
+              Divider(height: 1, indent: 14, endIndent: 14, color: c.line),
+            ],
             _SettingsRow(
-              title: 'Тема интерфейса',
-              subtitle: 'Светлая, тёмная или по настройкам macOS',
+              title: context.tr('Тема интерфейса', 'Theme'),
+              subtitle: context.tr(
+                'Светлая, тёмная или по настройкам macOS',
+                'Light, dark or match macOS',
+              ),
               trailing: Container(
                 padding: const EdgeInsets.all(3),
                 decoration: BoxDecoration(
@@ -769,10 +897,10 @@ class _StudioSettingsState extends State<_StudioSettings> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    for (final entry in const [
-                      (ThemeMode.light, 'Светлая'),
-                      (ThemeMode.dark, 'Тёмная'),
-                      (ThemeMode.system, 'Системная'),
+                    for (final entry in [
+                      (ThemeMode.light, context.tr('Светлая', 'Light')),
+                      (ThemeMode.dark, context.tr('Тёмная', 'Dark')),
+                      (ThemeMode.system, context.tr('Системная', 'System')),
                     ])
                       _ThemeSegmentPill(
                         label: entry.$2,
@@ -792,7 +920,7 @@ class _StudioSettingsState extends State<_StudioSettings> {
         ),
         const SizedBox(height: 16),
         _SettingsGroup(
-          title: 'АКЦЕНТНЫЙ ЦВЕТ',
+          title: context.tr('АКЦЕНТНЫЙ ЦВЕТ', 'ACCENT COLOR'),
           children: [
             Padding(
               padding: const EdgeInsets.all(12),
@@ -851,7 +979,7 @@ class _StudioSettingsState extends State<_StudioSettings> {
             const SizedBox(width: 10),
             Expanded(
               child: Text(
-                message,
+                context.message(message),
                 style: TextStyle(fontSize: 12, color: colors.onErrorContainer),
               ),
             ),
@@ -1215,10 +1343,11 @@ class _SchemePresetCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = StudioColors(context);
+    final title = context.tr(preset.title, preset.englishTitle);
     return Semantics(
       selected: selected,
       button: true,
-      label: preset.title,
+      label: title,
       child: Material(
         color: selected ? c.tint : c.paper,
         borderRadius: BorderRadius.circular(11),
@@ -1257,7 +1386,7 @@ class _SchemePresetCard extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        preset.title,
+                        title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -1268,7 +1397,7 @@ class _SchemePresetCard extends StatelessWidget {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        preset.subtitle,
+                        context.tr(preset.subtitle, preset.englishSubtitle),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontSize: 11, color: c.muted),

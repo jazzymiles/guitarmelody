@@ -11,6 +11,7 @@ class ChordVoicing {
     this.occurrences = 1,
     this.eventIndices = const [],
     this.variantLabel,
+    this.englishVariantLabel,
   });
 
   /// Display name such as `Am`, `Em`, `C`, `G`, `B7`, `D5`.
@@ -34,6 +35,7 @@ class ChordVoicing {
 
   /// Optional human-readable position description (used in Chord Catalog).
   final String? variantLabel;
+  final String? englishVariantLabel;
 
   int get baseFret {
     final positive = frets.where((f) => f > 0).toList();
@@ -86,34 +88,55 @@ class ChordVoicing {
     return result;
   }
 
-  /// Full Russian screen-reader description of the 6-string fingering, base fret, and barre.
-  String describeAccessibility() {
+  /// Screen-reader description of the 6-string fingering, base fret, and barre.
+  String describeAccessibility({bool english = false}) {
     final resolvedTuning = tuning.length == 6 ? tuning : standardGuitarTuning;
-    final parts = <String>['Аппликатура аккорда $name'];
-    if (variantLabel != null && variantLabel!.isNotEmpty) {
-      parts.add(variantLabel!);
+    final parts = <String>[
+      english ? 'Chord fingering for $name' : 'Аппликатура аккорда $name',
+    ];
+    final position = english ? englishVariantLabel : variantLabel;
+    if (position != null && position.isNotEmpty) {
+      parts.add(position);
     }
     if (baseFret > 1) {
-      parts.add('позиция с $baseFret-го лада');
+      parts.add(
+        english ? 'starting at fret $baseFret' : 'позиция с $baseFret-го лада',
+      );
     }
     final barre = barreSpan;
     if (barre != null) {
       final fromStr = 6 - barre.startString;
       final toStr = 6 - barre.endString;
-      parts.add('баррэ на ${barre.fret}-м ладу со струны $fromStr до $toStr');
+      parts.add(
+        english
+            ? 'barre at fret ${barre.fret} from string $fromStr to string $toStr'
+            : 'баррэ на ${barre.fret}-м ладу со струны $fromStr до $toStr',
+      );
     }
     final stringDescs = <String>[];
     for (var i = 0; i < 6 && i < frets.length; i++) {
       final guitarString = 6 - i;
       final fret = frets[i];
       if (fret < 0) {
-        stringDescs.add('$guitarString-я струна заглушена');
+        stringDescs.add(
+          english
+              ? 'string $guitarString muted'
+              : '$guitarString-я струна заглушена',
+        );
       } else if (fret == 0) {
         final note = midiNoteName(resolvedTuning[guitarString - 1]);
-        stringDescs.add('$guitarString-я открытая ($note)');
+        stringDescs.add(
+          english
+              ? 'string $guitarString open ($note)'
+              : '$guitarString-я открытая ($note)',
+        );
       } else {
         final note = midiNoteName(resolvedTuning[guitarString - 1] + fret);
-        stringDescs.add('$guitarString-я лад $fret ($note)');
+        stringDescs.add(
+          english
+              ? 'string $guitarString fret $fret ($note)'
+              : '$guitarString-я лад $fret ($note)',
+        );
       }
     }
     return '${parts.join(', ')}. ${stringDescs.join('; ')}.';
@@ -156,6 +179,7 @@ class ChordVoicing {
           : occurrences + 1,
       eventIndices: nextIndices,
       variantLabel: variantLabel,
+      englishVariantLabel: englishVariantLabel,
     );
   }
 }

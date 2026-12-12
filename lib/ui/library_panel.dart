@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/app_strings.dart';
 import '../models/tab_score.dart';
 import 'palette.dart';
 
@@ -42,9 +43,10 @@ class _LibraryPanelState extends State<LibraryPanel> {
     super.dispose();
   }
 
-  String _title(TabScore score) => widget.titles[score.id] ?? score.title;
+  String _title(TabScore score) =>
+      widget.titles[score.id] ?? context.scoreTitle(score);
   String _source(TabScore score) =>
-      widget.sourceNames[score.id] ?? score.source;
+      widget.sourceNames[score.id] ?? context.scoreSource(score);
 
   @override
   Widget build(BuildContext context) {
@@ -52,7 +54,8 @@ class _LibraryPanelState extends State<LibraryPanel> {
     final primary = Theme.of(context).colorScheme.primary;
     final query = _search.text.trim().toLowerCase();
     final scores = widget.scores.where((score) {
-      return '${_title(score)} ${score.title} ${score.artist} ${_source(score)}'
+      if (query.isEmpty) return true;
+      return '${_title(score)} ${score.title} ${context.scoreArtist(score)} ${_source(score)}'
           .toLowerCase()
           .contains(query);
     }).toList();
@@ -68,7 +71,7 @@ class _LibraryPanelState extends State<LibraryPanel> {
                 children: [
                   Expanded(
                     child: Text(
-                      'Библиотека',
+                      context.tr('Библиотека', 'Library'),
                       style: TextStyle(
                         color: c.ink,
                         fontSize: 13.5,
@@ -106,7 +109,10 @@ class _LibraryPanelState extends State<LibraryPanel> {
               onChanged: (_) => setState(() {}),
               style: TextStyle(fontSize: 12.5, color: c.ink),
               decoration: InputDecoration(
-                hintText: 'Поиск по названию или файлу',
+                hintText: context.tr(
+                  'Поиск по названию или файлу',
+                  'Search by title or file',
+                ),
                 hintStyle: TextStyle(color: c.muted, fontSize: 12),
                 prefixIcon: Icon(
                   Icons.search_rounded,
@@ -117,7 +123,7 @@ class _LibraryPanelState extends State<LibraryPanel> {
                 suffixIcon: query.isEmpty
                     ? null
                     : IconButton(
-                        tooltip: 'Очистить поиск',
+                        tooltip: context.tr('Очистить поиск', 'Clear search'),
                         icon: Icon(
                           Icons.close_rounded,
                           size: 15,
@@ -150,8 +156,14 @@ class _LibraryPanelState extends State<LibraryPanel> {
                       padding: const EdgeInsets.all(20),
                       child: Text(
                         query.isEmpty
-                            ? 'Добавьте табы, чтобы начать.'
-                            : 'Ничего не найдено.\nПопробуйте название или имя файла.',
+                            ? context.tr(
+                                'Добавьте табы, чтобы начать.',
+                                'Add a tab to get started.',
+                              )
+                            : context.tr(
+                                'Ничего не найдено.\nПопробуйте название или имя файла.',
+                                'No results.\nTry a title or file name.',
+                              ),
                         textAlign: TextAlign.center,
                         style: TextStyle(color: c.muted, fontSize: 12),
                       ),
@@ -181,9 +193,9 @@ class _LibraryPanelState extends State<LibraryPanel> {
             child: OutlinedButton.icon(
               onPressed: widget.onImport,
               icon: const Icon(Icons.add_rounded, size: 17),
-              label: const Text(
-                'Открыть табы',
-                style: TextStyle(fontSize: 12.5),
+              label: Text(
+                context.tr('Открыть табы', 'Open tab'),
+                style: const TextStyle(fontSize: 12.5),
               ),
             ),
           ),
@@ -196,10 +208,14 @@ class _LibraryPanelState extends State<LibraryPanel> {
     final c = StudioColors(context);
     final selected = score.id == widget.selectedId;
     final source = _source(score);
+    final title = _title(score);
+    final bars = score.measureCount;
     final imported = score.id.startsWith('file-');
     final format = imported
-        ? (source.contains('.') ? source.split('.').last.toUpperCase() : 'ФАЙЛ')
-        : 'ЭТЮД';
+        ? (source.contains('.')
+              ? source.split('.').last.toUpperCase()
+              : context.tr('ФАЙЛ', 'FILE'))
+        : context.tr('ЭТЮД', 'STUDY');
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
       child: Material(
@@ -229,7 +245,7 @@ class _LibraryPanelState extends State<LibraryPanel> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            _title(score),
+                            title,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -244,7 +260,7 @@ class _LibraryPanelState extends State<LibraryPanel> {
                           Tooltip(
                             message: source,
                             child: Text(
-                              imported ? source : score.artist,
+                              imported ? source : context.scoreArtist(score),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(fontSize: 11, color: c.muted),
@@ -277,7 +293,10 @@ class _LibraryPanelState extends State<LibraryPanel> {
                               const SizedBox(width: 6),
                               Expanded(
                                 child: Text(
-                                  '${score.measureCount} такт. · ${score.bpm} BPM',
+                                  context.tr(
+                                    '$bars такт. · ${score.bpm} BPM',
+                                    '$bars ${bars == 1 ? 'bar' : 'bars'} · ${score.bpm} BPM',
+                                  ),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
@@ -294,7 +313,10 @@ class _LibraryPanelState extends State<LibraryPanel> {
                     ),
                   ),
                   PopupMenuButton<String>(
-                    tooltip: 'Действия: ${_title(score)}',
+                    tooltip: context.tr(
+                      'Действия: $title',
+                      'Actions for $title',
+                    ),
                     icon: Icon(Icons.more_horiz, size: 17, color: c.muted),
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(minWidth: 180),
@@ -307,14 +329,19 @@ class _LibraryPanelState extends State<LibraryPanel> {
                       if (action == 'rename') widget.onRename(score);
                       if (action == 'remove') widget.onRemove(score);
                     },
-                    itemBuilder: (_) => const [
+                    itemBuilder: (_) => [
                       PopupMenuItem(
                         value: 'rename',
-                        child: Text('Переименовать'),
+                        child: Text(context.tr('Переименовать', 'Rename')),
                       ),
                       PopupMenuItem(
                         value: 'remove',
-                        child: Text('Убрать из библиотеки'),
+                        child: Text(
+                          context.tr(
+                            'Убрать из библиотеки',
+                            'Remove from library',
+                          ),
+                        ),
                       ),
                     ],
                   ),
@@ -345,9 +372,9 @@ Future<void> showLibraryPicker(
     builder: (dialogContext) => AlertDialog(
       title: Row(
         children: [
-          const Expanded(child: Text('Библиотека')),
+          Expanded(child: Text(dialogContext.tr('Библиотека', 'Library'))),
           IconButton(
-            tooltip: 'Закрыть',
+            tooltip: dialogContext.tr('Закрыть', 'Close'),
             onPressed: () => Navigator.pop(dialogContext),
             icon: const Icon(Icons.close),
           ),

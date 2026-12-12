@@ -86,7 +86,8 @@ function importGuitarPro(byteValues, filename) {
     for (const w of sharedWarnings) warnings.push(w);
     if (c.parsed.effects) warnings.push('Бенды, слайды, флажолеты, приглушённые и форшлаговые ноты не оцениваются как отдельные приёмы.');
     if (c.parsed.ties) warnings.push('Связанные ноты требуют только первую атаку; длительность удержания не оценивается.');
-    return {id: 'track-' + i, name, tuning, events: c.parsed.events, warnings};
+    const hasGeneratedName = !(c.track.name || '').trim();
+    return {id: 'track-' + i, name, hasGeneratedName, tuning, events: c.parsed.events, warnings};
   });
 
   const primary = tracks[0];

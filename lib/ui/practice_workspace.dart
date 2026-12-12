@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/app_strings.dart';
 import '../models/chord_diagram.dart';
 import '../models/tab_score.dart';
 import '../services/audio_input.dart';
@@ -65,7 +66,7 @@ class PracticeWorkspace extends StatelessWidget {
             Icon(Icons.library_music_outlined, size: 40, color: c.muted),
             const SizedBox(height: 14),
             Text(
-              'Библиотека пуста',
+              context.tr('Библиотека пуста', 'Your library is empty'),
               style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.w600,
@@ -76,14 +77,14 @@ class PracticeWorkspace extends StatelessWidget {
             FilledButton.icon(
               onPressed: onOpenFile,
               icon: const Icon(Icons.add_rounded, size: 18),
-              label: const Text('Открыть табы'),
+              label: Text(context.tr('Открыть табы', 'Open tab')),
             ),
             if (studio.focus) ...[
               const SizedBox(height: 8),
               TextButton.icon(
                 onPressed: studio.toggleFocus,
                 icon: const Icon(Icons.fullscreen_exit_rounded, size: 18),
-                label: const Text('Выйти из фокуса'),
+                label: Text(context.tr('Выйти из фокуса', 'Exit focus mode')),
               ),
             ],
           ],
@@ -91,6 +92,26 @@ class PracticeWorkspace extends StatelessWidget {
       );
     }
 
+    final title = context.scoreTitle(score);
+    final subtitle = score.artist.isEmpty
+        ? context.scoreSource(score)
+        : context.scoreArtist(score);
+    final chordNamesTooltip = studio.showChordHighlights
+        ? context.tr(
+            'Скрыть названия аккордов над табулатурой',
+            'Hide chord names above the tab',
+          )
+        : context.tr(
+            'Показать названия аккордов над табулатурой',
+            'Show chord names above the tab',
+          );
+    final chordListTooltip = context.tr(
+      'Открыть список аккордов партии внизу',
+      'Show this track’s chords below the tab',
+    );
+    final focusTooltip = studio.focus
+        ? context.tr('Выйти из фокуса', 'Exit focus mode')
+        : context.tr('Режим фокуса · ⌘⇧F', 'Focus mode · ⌘⇧F');
     final chords = ChordAnalyzer.extractChords(score);
     final currentEvent = practice.current;
     final activeChordName =
@@ -128,7 +149,7 @@ class PracticeWorkspace extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        score.title,
+                        title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -140,7 +161,7 @@ class PracticeWorkspace extends StatelessWidget {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        score.artist.isEmpty ? score.source : score.artist,
+                        subtitle,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(color: c.muted, fontSize: 12),
@@ -159,10 +180,8 @@ class PracticeWorkspace extends StatelessWidget {
                             ),
                           _ToolbarPillToggle(
                             icon: Icons.label_outline_rounded,
-                            label: 'В табе',
-                            tooltip: studio.showChordHighlights
-                                ? 'Скрыть названия аккордов над табулатурой'
-                                : 'Показать названия аккордов над табулатурой',
+                            label: context.tr('В табе', 'On tab'),
+                            tooltip: chordNamesTooltip,
                             active: studio.showChordHighlights,
                             accent: studio.accent,
                             onTap: studio.toggleChordHighlights,
@@ -170,8 +189,11 @@ class PracticeWorkspace extends StatelessWidget {
                           if (chords.isNotEmpty)
                             _ToolbarPillToggle(
                               icon: Icons.music_note_rounded,
-                              label: 'Аккорды · ${chords.length}',
-                              tooltip: 'Открыть список аккордов партии внизу',
+                              label: context.tr(
+                                'Аккорды · ${chords.length}',
+                                'Chords · ${chords.length}',
+                              ),
+                              tooltip: chordListTooltip,
                               active: studio.showChordPanel,
                               accent: studio.accent,
                               onTap: studio.toggleChordPanel,
@@ -183,7 +205,7 @@ class PracticeWorkspace extends StatelessWidget {
                                   onOpenSettings(SettingsSection.input),
                             ),
                             IconButton(
-                              tooltip: 'Библиотека',
+                              tooltip: context.tr('Библиотека', 'Library'),
                               onPressed: onPickScore,
                               icon: Icon(
                                 Icons.library_music_outlined,
@@ -192,7 +214,7 @@ class PracticeWorkspace extends StatelessWidget {
                               ),
                             ),
                             IconButton(
-                              tooltip: 'Открыть табы',
+                              tooltip: context.tr('Открыть табы', 'Open tab'),
                               onPressed: onOpenFile,
                               icon: Icon(
                                 Icons.folder_open_outlined,
@@ -202,9 +224,7 @@ class PracticeWorkspace extends StatelessWidget {
                             ),
                           ],
                           IconButton(
-                            tooltip: studio.focus
-                                ? 'Выйти из фокуса'
-                                : 'Режим фокуса · ⌘⇧F',
+                            tooltip: focusTooltip,
                             onPressed: studio.toggleFocus,
                             icon: Icon(
                               studio.focus
@@ -226,7 +246,7 @@ class PracticeWorkspace extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              score.title,
+                              title,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -238,9 +258,7 @@ class PracticeWorkspace extends StatelessWidget {
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              score.artist.isEmpty
-                                  ? score.source
-                                  : score.artist,
+                              subtitle,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(color: c.muted, fontSize: 12),
@@ -259,10 +277,10 @@ class PracticeWorkspace extends StatelessWidget {
                       const SizedBox(width: 6),
                       _ToolbarPillToggle(
                         icon: Icons.label_outline_rounded,
-                        label: compact ? 'В табе' : 'Аккорды в табе',
-                        tooltip: studio.showChordHighlights
-                            ? 'Скрыть названия аккордов над табулатурой'
-                            : 'Показать названия аккордов над табулатурой',
+                        label: compact
+                            ? context.tr('В табе', 'On tab')
+                            : context.tr('Аккорды в табе', 'Chords on tab'),
+                        tooltip: chordNamesTooltip,
                         active: studio.showChordHighlights,
                         accent: studio.accent,
                         onTap: studio.toggleChordHighlights,
@@ -271,8 +289,11 @@ class PracticeWorkspace extends StatelessWidget {
                         const SizedBox(width: 6),
                         _ToolbarPillToggle(
                           icon: Icons.music_note_rounded,
-                          label: 'Аккорды партии · ${chords.length}',
-                          tooltip: 'Открыть список аккордов партии внизу',
+                          label: context.tr(
+                            'Аккорды партии · ${chords.length}',
+                            'Track chords · ${chords.length}',
+                          ),
+                          tooltip: chordListTooltip,
                           active: studio.showChordPanel,
                           accent: studio.accent,
                           onTap: studio.toggleChordPanel,
@@ -285,7 +306,7 @@ class PracticeWorkspace extends StatelessWidget {
                           onTap: () => onOpenSettings(SettingsSection.input),
                         ),
                         IconButton(
-                          tooltip: 'Библиотека',
+                          tooltip: context.tr('Библиотека', 'Library'),
                           onPressed: onPickScore,
                           style: IconButton.styleFrom(
                             minimumSize: const Size(32, 32),
@@ -298,7 +319,7 @@ class PracticeWorkspace extends StatelessWidget {
                           ),
                         ),
                         IconButton(
-                          tooltip: 'Открыть табы',
+                          tooltip: context.tr('Открыть табы', 'Open tab'),
                           onPressed: onOpenFile,
                           style: IconButton.styleFrom(
                             minimumSize: const Size(32, 32),
@@ -313,9 +334,7 @@ class PracticeWorkspace extends StatelessWidget {
                       ],
                       const SizedBox(width: 4),
                       IconButton(
-                        tooltip: studio.focus
-                            ? 'Выйти из фокуса'
-                            : 'Режим фокуса · ⌘⇧F',
+                        tooltip: focusTooltip,
                         onPressed: studio.toggleFocus,
                         style: IconButton.styleFrom(
                           minimumSize: const Size(32, 32),
@@ -339,19 +358,19 @@ class PracticeWorkspace extends StatelessWidget {
                   ),
                 if (studio.importError != null)
                   _StudioNotice(
-                    text: studio.importError!,
+                    text: context.message(studio.importError!),
                     kind: _NoticeKind.error,
                     onClose: () => studio.setImportError(null),
                   ),
                 if (studio.importWarning != null)
                   _StudioNotice(
-                    text: studio.importWarning!,
+                    text: context.message(studio.importWarning!),
                     kind: _NoticeKind.warning,
                     onClose: studio.clearImportWarning,
                   ),
                 if (studio.libraryError != null)
                   _StudioNotice(
-                    text: studio.libraryError!,
+                    text: context.message(studio.libraryError!),
                     kind: _NoticeKind.info,
                     onClose: studio.clearLibraryError,
                   ),
@@ -397,14 +416,14 @@ class PracticeWorkspace extends StatelessWidget {
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       _CompactViewToggleButton(
-                                        label: 'Табулатура',
+                                        label: context.tr('Табулатура', 'Tab'),
                                         selected: !studio.fretboardView,
                                         onPressed: () =>
                                             studio.setFretboardView(false),
                                       ),
                                       const SizedBox(width: 2),
                                       _CompactViewToggleButton(
-                                        label: 'Гриф',
+                                        label: context.tr('Гриф', 'Fretboard'),
                                         selected: studio.fretboardView,
                                         onPressed: () =>
                                             studio.setFretboardView(true),
@@ -414,7 +433,7 @@ class PracticeWorkspace extends StatelessWidget {
                                 )
                               else
                                 Text(
-                                  'ТАБУЛАТУРА',
+                                  context.tr('ТАБУЛАТУРА', 'TABLATURE'),
                                   style: TextStyle(
                                     color: c.muted,
                                     fontSize: 10,
@@ -426,8 +445,14 @@ class PracticeWorkspace extends StatelessWidget {
                               Expanded(
                                 child: Text(
                                   hasSuggestedStrokes
-                                      ? '↓ ↑ — рекомендуемый бой и штрих   ·   выделите мышкой по табе для петли A–B'
-                                      : '↓ ↑ — бой   ·   П V — штрих   ·   выделите мышкой по табе для петли A–B',
+                                      ? context.tr(
+                                          '↓ ↑ — рекомендуемый бой и штрих   ·   выделите мышкой по табе для петли A–B',
+                                          '↓ ↑ suggested strums and pick strokes   ·   Drag across the tab to set an A–B loop',
+                                        )
+                                      : context.tr(
+                                          '↓ ↑ — бой   ·   П V — штрих   ·   выделите мышкой по табе для петли A–B',
+                                          '↓ ↑ strums   ·   ⊓ V pick strokes   ·   Drag across the tab to set an A–B loop',
+                                        ),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
@@ -458,7 +483,12 @@ class PracticeWorkspace extends StatelessWidget {
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
                                           Text(
-                                            'A–B: такты $safeLoopStart–$safeLoopEnd',
+                                            context.tr(
+                                              'A–B: такты $safeLoopStart–$safeLoopEnd',
+                                              safeLoopStart == safeLoopEnd
+                                                  ? 'A–B · bar $safeLoopStart'
+                                                  : 'A–B · bars $safeLoopStart–$safeLoopEnd',
+                                            ),
                                             style: TextStyle(
                                               fontSize: 10.5,
                                               height: 1.2,
@@ -564,7 +594,7 @@ class PracticeWorkspace extends StatelessWidget {
                   Row(
                     children: [
                       Text(
-                        'ГРИФ',
+                        context.tr('ГРИФ', 'FRETBOARD'),
                         style: TextStyle(
                           color: c.muted,
                           fontSize: 10,
@@ -574,14 +604,23 @@ class PracticeWorkspace extends StatelessWidget {
                       ),
                       const SizedBox(width: 10),
                       Text(
-                        'Текущая аппликатура и взятые ноты',
+                        context.tr(
+                          'Текущая аппликатура и взятые ноты',
+                          'Current fingering and notes played',
+                        ),
                         style: TextStyle(color: c.muted, fontSize: 11),
                       ),
                       const Spacer(),
                       IconButton(
                         tooltip: studio.hints
-                            ? 'Скрыть подсказки на грифе'
-                            : 'Показать подсказки на грифе',
+                            ? context.tr(
+                                'Скрыть подсказки на грифе',
+                                'Hide fretboard hints',
+                              )
+                            : context.tr(
+                                'Показать подсказки на грифе',
+                                'Show fretboard hints',
+                              ),
                         onPressed: studio.toggleHints,
                         style: IconButton.styleFrom(
                           minimumSize: const Size(30, 30),
@@ -599,8 +638,8 @@ class PracticeWorkspace extends StatelessWidget {
                       ),
                       IconButton(
                         tooltip: studio.showFretboard
-                            ? 'Свернуть гриф'
-                            : 'Показать гриф',
+                            ? context.tr('Свернуть гриф', 'Hide fretboard')
+                            : context.tr('Показать гриф', 'Show fretboard'),
                         onPressed: studio.toggleFretboard,
                         style: IconButton.styleFrom(
                           minimumSize: const Size(30, 30),
@@ -754,7 +793,8 @@ class TrackSelectorButton extends StatelessWidget {
   final Color accent;
   final ValueChanged<int> onSelected;
 
-  static String _pluralNotes(int count) {
+  static String _pluralNotes(BuildContext context, int count) {
+    if (context.isEnglish) return count == 1 ? '1 note' : '$count notes';
     final mod100 = count % 100;
     final mod10 = count % 10;
     if (mod100 >= 11 && mod100 <= 14) return '$count нот';
@@ -771,8 +811,10 @@ class TrackSelectorButton extends StatelessWidget {
       score.tracks.length - 1,
     );
     final activeTrack = score.tracks[activeIndex];
+    String trackName(TabTrack track) =>
+        track.hasGeneratedName ? context.message(track.name) : track.name;
     return PopupMenuButton<int>(
-      tooltip: 'Выбрать дорожку',
+      tooltip: context.tr('Выбрать дорожку', 'Select track'),
       initialValue: activeIndex,
       onSelected: onSelected,
       itemBuilder: (_) => [
@@ -781,7 +823,7 @@ class TrackSelectorButton extends StatelessWidget {
             value: i,
             checked: i == activeIndex,
             child: Text(
-              '${i + 1}. ${score.tracks[i].name} · ${_pluralNotes(score.tracks[i].events.length)}',
+              '${i + 1}. ${trackName(score.tracks[i])} · ${_pluralNotes(context, score.tracks[i].events.length)}',
             ),
           ),
       ],
@@ -804,7 +846,7 @@ class TrackSelectorButton extends StatelessWidget {
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 148),
               child: Text(
-                activeTrack.name,
+                trackName(activeTrack),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
@@ -906,7 +948,10 @@ class _ImportWarningsCard extends StatelessWidget {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Особенности импорта · ${warnings.length}',
+                      context.tr(
+                        'Особенности импорта · ${warnings.length}',
+                        'Import notes · ${warnings.length}',
+                      ),
                       style: TextStyle(
                         color: c.ink,
                         fontSize: 12,
@@ -928,7 +973,7 @@ class _ImportWarningsCard extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.fromLTRB(36, 0, 14, 10),
               child: Text(
-                warnings.join('\n'),
+                warnings.map(context.message).join('\n'),
                 style: TextStyle(color: c.muted, fontSize: 11.5, height: 1.45),
               ),
             ),
@@ -961,16 +1006,29 @@ class _PracticeCueRow extends StatelessWidget {
         practice.usesGuitarInput &&
         (practice.arpeggiateChords || completedCount > 0);
     final chordBadge = showStringProgress
-        ? 'Аккорд · $completedCount из ${notes.length} струн'
+        ? context.tr(
+            'Аккорд · $completedCount из ${notes.length} струн',
+            'Chord · $completedCount of ${notes.length} strings',
+          )
         : activeChordName != null
-        ? 'Аккорд $activeChordName'
+        ? context.tr('Аккорд $activeChordName', 'Chord $activeChordName')
         : isChord
-        ? 'Аккорд · ${notes.length} стр.'
+        ? context.tr(
+            'Аккорд · ${notes.length} стр.',
+            'Chord · ${notes.length} strings',
+          )
         : null;
 
     String compactPositions(List<TabNote> list) {
       final ordered = [...list]..sort((a, b) => b.string.compareTo(a.string));
-      return ordered.map((n) => '${n.string} стр. лад ${n.fret}').join(', ');
+      return ordered
+          .map(
+            (n) => context.tr(
+              '${n.string} стр. лад ${n.fret}',
+              'string ${n.string} fret ${n.fret}',
+            ),
+          )
+          .join(', ');
     }
 
     final remaining = practice.remainingNotes;
@@ -979,22 +1037,49 @@ class _PracticeCueRow extends StatelessWidget {
         : compactPositions(remaining.isNotEmpty ? remaining : notes);
 
     final text = practice.isCountingIn
-        ? 'Отсчёт перед стартом · доля ${practice.currentCountInBeat} из ${practice.countInTotal}'
+        ? context.tr(
+            'Отсчёт перед стартом · доля ${practice.currentCountInBeat} из ${practice.countInTotal}',
+            'Count-in · beat ${practice.currentCountInBeat} of ${practice.countInTotal}',
+          )
         : practice.completed
-        ? 'Отличная работа. Ещё один круг?'
+        ? context.tr(
+            'Отличная работа. Ещё один круг?',
+            'Well done! Play again?',
+          )
         : notes.isEmpty
-        ? 'Пауза — дайте предыдущей ноте дозвучать'
+        ? context.tr(
+            'Пауза — дайте предыдущей ноте дозвучать',
+            'Rest · Let the previous note ring',
+          )
         : practice.mode == PracticeMode.listen
-        ? 'Прослушивание партии · 0 — открытая струна'
+        ? context.tr(
+            'Прослушивание партии · 0 — открытая струна',
+            'Listening · 0 means an open string',
+          )
         : practice.mode == PracticeMode.rhythm
-        ? 'Игра в темпе ${practice.tempo.round()} BPM · $posSummary'
+        ? context.tr(
+            'Игра в темпе ${practice.tempo.round()} BPM · $posSummary',
+            'Play at ${practice.tempo.round()} BPM · $posSummary',
+          )
         : isChord
         ? (practice.arpeggiateChords
-              ? 'Переберите по очереди: $posSummary'
+              ? context.tr(
+                  'Переберите по очереди: $posSummary',
+                  'Pick one string at a time · $posSummary',
+                )
               : activeChordName != null
-              ? 'Аккорд $activeChordName ($posSummary)'
-              : 'Сыграйте аккорд ($posSummary)')
-        : 'Сыграйте ноту (${notes.single.string}-я струна, лад ${notes.single.fret}, ${notes.single.name})';
+              ? context.tr(
+                  'Аккорд $activeChordName ($posSummary)',
+                  'Chord $activeChordName ($posSummary)',
+                )
+              : context.tr(
+                  'Сыграйте аккорд ($posSummary)',
+                  'Play the chord ($posSummary)',
+                ))
+        : context.tr(
+            'Сыграйте ноту (${notes.single.string}-я струна, лад ${notes.single.fret}, ${notes.single.name})',
+            'Play the note (string ${notes.single.string}, fret ${notes.single.fret}, ${notes.single.name})',
+          );
 
     final textScale = MediaQuery.textScalerOf(context).scale(1.0);
     return SizedBox(
@@ -1050,7 +1135,7 @@ class _PracticeCueRow extends StatelessWidget {
             Semantics(
               liveRegion: true,
               child: Text(
-                practice.feedback!,
+                context.message(practice.feedback!),
                 maxLines: 1,
                 style: TextStyle(
                   fontSize: 11.5,
@@ -1102,7 +1187,9 @@ class _FocusAudioChip extends StatelessWidget {
                   ),
                   const SizedBox(width: 6),
                   Text(
-                    audio.isRunning ? 'Вход включён' : 'Вход',
+                    audio.isRunning
+                        ? context.tr('Вход включён', 'Input on')
+                        : context.tr('Вход', 'Input'),
                     style: TextStyle(color: c.ink, fontSize: 11),
                   ),
                 ],
@@ -1183,7 +1270,7 @@ class _StudioNotice extends StatelessWidget {
                 padding: EdgeInsets.zero,
               ),
               icon: Icon(Icons.close_rounded, size: 15, color: foreground),
-              tooltip: 'Закрыть',
+              tooltip: context.tr('Закрыть', 'Close'),
             ),
         ],
       ),

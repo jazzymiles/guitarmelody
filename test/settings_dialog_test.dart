@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:guitarmelody/services/audio_input.dart';
 import 'package:guitarmelody/ui/palette.dart';
@@ -85,6 +86,9 @@ void main() {
       Color? selectedAccent;
       await tester.pumpWidget(
         MaterialApp(
+          locale: const Locale('ru'),
+          supportedLocales: const [Locale('ru')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
           theme: studioTheme(Brightness.light),
           home: Builder(
             builder: (context) => Scaffold(
@@ -173,6 +177,9 @@ void main() {
       final audio = SettingsTestAudio();
       await tester.pumpWidget(
         MaterialApp(
+          locale: const Locale('ru'),
+          supportedLocales: const [Locale('ru')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
           home: Builder(
             builder: (context) => TextButton(
               onPressed: () => showStudioSettings(

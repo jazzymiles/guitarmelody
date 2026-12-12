@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../l10n/app_strings.dart';
 import '../services/practice_controller.dart';
 import 'palette.dart';
 
@@ -57,7 +58,7 @@ class _RenameScoreDialogState extends State<_RenameScoreDialog> {
                 children: [
                   Expanded(
                     child: Text(
-                      'Название в библиотеке',
+                      context.tr('Название в библиотеке', 'Library title'),
                       style: TextStyle(
                         fontSize: 17,
                         fontWeight: FontWeight.w700,
@@ -67,7 +68,7 @@ class _RenameScoreDialogState extends State<_RenameScoreDialog> {
                     ),
                   ),
                   IconButton(
-                    tooltip: 'Закрыть',
+                    tooltip: context.tr('Закрыть', 'Close'),
                     onPressed: () => Navigator.pop(context),
                     style: IconButton.styleFrom(
                       backgroundColor: c.surfaceSubtle,
@@ -88,7 +89,10 @@ class _RenameScoreDialogState extends State<_RenameScoreDialog> {
                 maxLength: 120,
                 style: TextStyle(fontSize: 14, color: c.ink),
                 decoration: InputDecoration(
-                  hintText: 'Введите название партии',
+                  hintText: context.tr(
+                    'Введите название партии',
+                    'Enter a title',
+                  ),
                   counterText: '',
                   filled: true,
                   fillColor: c.surfaceSubtle,
@@ -109,12 +113,12 @@ class _RenameScoreDialogState extends State<_RenameScoreDialog> {
                 children: [
                   TextButton(
                     onPressed: () => Navigator.pop(context),
-                    child: const Text('Отмена'),
+                    child: Text(context.tr('Отмена', 'Cancel')),
                   ),
                   const SizedBox(width: 8),
                   FilledButton(
                     onPressed: _submit,
-                    child: const Text('Сохранить'),
+                    child: Text(context.tr('Сохранить', 'Save')),
                   ),
                 ],
               ),
@@ -209,7 +213,10 @@ class _TempoDialogState extends State<_TempoDialog> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  'В вашем темпе',
+                                  context.tr(
+                                    'В вашем темпе',
+                                    'Tempo and time signature',
+                                  ),
                                   style: TextStyle(
                                     fontSize: 17,
                                     fontWeight: FontWeight.w700,
@@ -219,7 +226,10 @@ class _TempoDialogState extends State<_TempoDialog> {
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
-                                  'Точный темп, настукивание ритма и размер такта',
+                                  context.tr(
+                                    'Точный темп, настукивание ритма и размер такта',
+                                    'Enter a tempo in BPM or tap the beat',
+                                  ),
                                   style: TextStyle(
                                     fontSize: 12,
                                     color: c.muted,
@@ -229,7 +239,7 @@ class _TempoDialogState extends State<_TempoDialog> {
                             ),
                           ),
                           IconButton(
-                            tooltip: 'Закрыть',
+                            tooltip: context.tr('Закрыть', 'Close'),
                             onPressed: () {
                               _commitTypedTempo();
                               Navigator.pop(context);
@@ -328,7 +338,12 @@ class _TempoDialogState extends State<_TempoDialog> {
                                       Icons.touch_app_outlined,
                                       size: 16,
                                     ),
-                                    label: const Text('Настучать (TAP)'),
+                                    label: Text(
+                                      context.tr(
+                                        'Настучать (TAP)',
+                                        'Tap tempo',
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ],
@@ -347,7 +362,10 @@ class _TempoDialogState extends State<_TempoDialog> {
                             Row(
                               children: [
                                 Text(
-                                  'От темпа партии (${practice.score.bpm} BPM):',
+                                  context.tr(
+                                    'От темпа партии (${practice.score.bpm} BPM):',
+                                    'Original tempo (${practice.score.bpm} BPM)',
+                                  ),
                                   style: TextStyle(
                                     fontSize: 11.5,
                                     color: c.muted,
@@ -395,7 +413,7 @@ class _TempoDialogState extends State<_TempoDialog> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Размер такта',
+                              context.tr('Размер такта', 'Time signature'),
                               style: TextStyle(
                                 fontSize: 12.5,
                                 fontWeight: FontWeight.w600,
@@ -442,8 +460,11 @@ class _TempoDialogState extends State<_TempoDialog> {
                         child: Column(
                           children: [
                             _DialogSwitchRow(
-                              title: 'Метроном',
-                              subtitle: 'Клик по долям такта',
+                              title: context.tr('Метроном', 'Metronome'),
+                              subtitle: context.tr(
+                                'Клик по долям такта',
+                                'Click on each beat',
+                              ),
                               value: practice.metronome,
                               onChanged: (value) {
                                 practice.setMetronome(value);
@@ -457,8 +478,14 @@ class _TempoDialogState extends State<_TempoDialog> {
                               color: c.line,
                             ),
                             _DialogSwitchRow(
-                              title: 'Отсчёт перед стартом',
-                              subtitle: 'Один такт отсчёта перед началом',
+                              title: context.tr(
+                                'Отсчёт перед стартом',
+                                'Count-in',
+                              ),
+                              subtitle: context.tr(
+                                'Один такт отсчёта перед началом',
+                                'Count one bar before starting',
+                              ),
                               value: practice.countIn,
                               onChanged: (value) {
                                 practice.setCountIn(value);
@@ -476,7 +503,7 @@ class _TempoDialogState extends State<_TempoDialog> {
                             _commitTypedTempo();
                             Navigator.pop(context);
                           },
-                          child: const Text('Готово'),
+                          child: Text(context.tr('Готово', 'Done')),
                         ),
                       ),
                     ],
@@ -592,7 +619,7 @@ class _LoopDialogState extends State<_LoopDialog> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Повторять фрагмент',
+                            context.tr('Повторять фрагмент', 'Loop a section'),
                             style: TextStyle(
                               fontSize: 17,
                               fontWeight: FontWeight.w700,
@@ -602,14 +629,17 @@ class _LoopDialogState extends State<_LoopDialog> {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            'Петлю также можно выделять мышкой прямо в табулатуре',
+                            context.tr(
+                              'Петлю также можно выделять мышкой прямо в табулатуре',
+                              'You can also drag across the tab to set a loop',
+                            ),
                             style: TextStyle(fontSize: 12, color: c.muted),
                           ),
                         ],
                       ),
                     ),
                     IconButton(
-                      tooltip: 'Закрыть',
+                      tooltip: context.tr('Закрыть', 'Close'),
                       onPressed: () => Navigator.pop(context),
                       style: IconButton.styleFrom(
                         backgroundColor: c.surfaceSubtle,
@@ -634,9 +664,13 @@ class _LoopDialogState extends State<_LoopDialog> {
                   child: Column(
                     children: [
                       _DialogSwitchRow(
-                        title: 'Повтор A–B',
-                        subtitle:
-                            'С такта ${_start.round()} по такт ${_end.round()}',
+                        title: context.tr('Повтор A–B', 'A–B loop'),
+                        subtitle: context.tr(
+                          'С такта ${_start.round()} по такт ${_end.round()}',
+                          _start == _end
+                              ? 'Bar ${_start.round()}'
+                              : 'Bars ${_start.round()}–${_end.round()}',
+                        ),
                         value: _enabled,
                         onChanged: (v) => setState(() => _enabled = v),
                       ),
@@ -644,7 +678,10 @@ class _LoopDialogState extends State<_LoopDialog> {
                         Padding(
                           padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
                           child: Text(
-                            'В выбранных тактах нет нот',
+                            context.tr(
+                              'В выбранных тактах нет нот',
+                              'No notes in the selected bars',
+                            ),
                             style: TextStyle(
                               fontSize: 12,
                               color: Theme.of(context).colorScheme.error,
@@ -682,8 +719,14 @@ class _LoopDialogState extends State<_LoopDialog> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         _DialogSwitchRow(
-                          title: 'Автоускорение темпа',
-                          subtitle: 'Повышать BPM после каждого чистого круга',
+                          title: context.tr(
+                            'Автоускорение темпа',
+                            'Speed trainer',
+                          ),
+                          subtitle: context.tr(
+                            'Повышать BPM после каждого чистого круга',
+                            'Increase the tempo after each mistake-free loop',
+                          ),
                           value: _trainer,
                           onChanged: (v) => setState(() => _trainer = v),
                         ),
@@ -700,7 +743,10 @@ class _LoopDialogState extends State<_LoopDialog> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  'Разгон: ${_startTempo.round()} → ${_targetTempo.round()} BPM · шаг +$_step BPM',
+                                  context.tr(
+                                    'Разгон: ${_startTempo.round()} → ${_targetTempo.round()} BPM · шаг +$_step BPM',
+                                    'Tempo ${_startTempo.round()} → ${_targetTempo.round()} BPM · +$_step BPM per loop',
+                                  ),
                                   style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w600,
@@ -727,7 +773,10 @@ class _LoopDialogState extends State<_LoopDialog> {
                                 Row(
                                   children: [
                                     Text(
-                                      'Шаг ускорения:',
+                                      context.tr(
+                                        'Шаг ускорения:',
+                                        'Tempo step',
+                                      ),
                                       style: TextStyle(
                                         fontSize: 11.5,
                                         color: c.muted,
@@ -760,7 +809,7 @@ class _LoopDialogState extends State<_LoopDialog> {
                   children: [
                     TextButton(
                       onPressed: () => Navigator.pop(context),
-                      child: const Text('Отмена'),
+                      child: Text(context.tr('Отмена', 'Cancel')),
                     ),
                     const SizedBox(width: 8),
                     FilledButton(
@@ -781,7 +830,7 @@ class _LoopDialogState extends State<_LoopDialog> {
                               widget.onChanged?.call();
                               Navigator.pop(context);
                             },
-                      child: const Text('Готово'),
+                      child: Text(context.tr('Готово', 'Done')),
                     ),
                   ],
                 ),

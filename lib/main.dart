@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
+import 'l10n/app_strings.dart';
 import 'models/chord_diagram.dart';
 import 'models/tab_score.dart';
 import 'services/audio_input.dart';
@@ -168,26 +169,31 @@ class GuitarMelodyAppState extends State<GuitarMelodyApp>
   Future<void> _renameScore(TabScore score) async {
     final navContext = appKey.currentContext;
     if (navContext == null) return;
+    final initialTitle = navContext.scoreTitle(score);
     final name = await _runDialog<String>(
-      () => showRenameScoreDialog(
-        navContext,
-        initialTitle: studio.libraryMetadata.titleFor(score),
-      ),
+      () => showRenameScoreDialog(navContext, initialTitle: initialTitle),
     );
-    if (name == null || !mounted) return;
+    if (name == null || name == initialTitle || !mounted) return;
     studio.renameScore(score.id, name);
   }
 
   void _removeScore(TabScore score) {
     final (:wasCurrent, :previousIndex) = studio.hideScore(score);
-    final messenger = ScaffoldMessenger.of(appKey.currentState!.context);
+    final context = appKey.currentState!.context;
+    final title = context.scoreTitle(score);
+    final messenger = ScaffoldMessenger.of(context);
     messenger.hideCurrentSnackBar();
     messenger.showSnackBar(
       SnackBar(
-        content: Text('«${score.title}» убрана из библиотеки'),
+        content: Text(
+          context.tr(
+            '«$title» убрана из библиотеки',
+            'Removed “$title” from the library',
+          ),
+        ),
         duration: const Duration(seconds: 8),
         action: SnackBarAction(
-          label: 'Отменить',
+          label: context.tr('Отменить', 'Undo'),
           onPressed: () {
             if (!mounted) return;
             studio.restoreHiddenScore(
@@ -276,6 +282,8 @@ class GuitarMelodyAppState extends State<GuitarMelodyApp>
       () => showStudioSettings(
         context,
         audio: audio,
+        language: studio.language,
+        onLanguageChanged: studio.setLanguage,
         theme: studio.theme,
         accent: studio.accent,
         initialSection: section,
@@ -303,6 +311,8 @@ class GuitarMelodyAppState extends State<GuitarMelodyApp>
     final canOpenModal = _activeDialogs == 0;
     final hasScores = studio.visibleLibrary.isNotEmpty;
     final navContext = appKey.currentContext ?? context;
+    String checked(bool active, String ru, String en) =>
+        "${active ? '✓ ' : ''}${context.tr(ru, en)}";
     return [
       PlatformMenu(
         label: 'GuitarMelody',
@@ -316,7 +326,7 @@ class GuitarMelodyAppState extends State<GuitarMelodyApp>
           PlatformMenuItemGroup(
             members: [
               PlatformMenuItem(
-                label: 'Настройки…',
+                label: context.tr('Настройки…', 'Settings…'),
                 shortcut: const SingleActivator(
                   LogicalKeyboardKey.comma,
                   meta: true,
@@ -360,12 +370,12 @@ class GuitarMelodyAppState extends State<GuitarMelodyApp>
         ],
       ),
       PlatformMenu(
-        label: 'Файл',
+        label: context.tr('Файл', 'File'),
         menus: [
           PlatformMenuItemGroup(
             members: [
               PlatformMenuItem(
-                label: 'Открыть табы…',
+                label: context.tr('Открыть табы…', 'Open tab…'),
                 shortcut: const SingleActivator(
                   LogicalKeyboardKey.keyO,
                   meta: true,
@@ -373,7 +383,7 @@ class GuitarMelodyAppState extends State<GuitarMelodyApp>
                 onSelected: canOpenModal && !studio.importing ? _open : null,
               ),
               PlatformMenuItem(
-                label: 'Библиотека…',
+                label: context.tr('Библиотека…', 'Library…'),
                 shortcut: const SingleActivator(
                   LogicalKeyboardKey.keyO,
                   meta: true,
@@ -388,18 +398,18 @@ class GuitarMelodyAppState extends State<GuitarMelodyApp>
         ],
       ),
       PlatformMenu(
-        label: 'Практика',
+        label: context.tr('Практика', 'Practice'),
         menus: [
           PlatformMenuItemGroup(
             members: [
               PlatformMenuItem(
                 label: practice.running
-                    ? 'Пауза'
+                    ? context.tr('Пауза', 'Pause')
                     : practice.mode == PracticeMode.wait
-                    ? 'Начать игру'
+                    ? context.tr('Начать игру', 'Start')
                     : practice.mode == PracticeMode.rhythm
-                    ? 'Играть в темпе'
-                    : 'Воспроизвести',
+                    ? context.tr('Играть в темпе', 'Play in time')
+                    : context.tr('Воспроизвести', 'Play'),
                 shortcut: const SingleActivator(
                   LogicalKeyboardKey.enter,
                   meta: true,
@@ -409,7 +419,7 @@ class GuitarMelodyAppState extends State<GuitarMelodyApp>
                     : null,
               ),
               PlatformMenuItem(
-                label: 'В начало',
+                label: context.tr('В начало', 'Restart'),
                 shortcut: const SingleActivator(
                   LogicalKeyboardKey.keyR,
                   meta: true,
@@ -423,8 +433,11 @@ class GuitarMelodyAppState extends State<GuitarMelodyApp>
           PlatformMenuItemGroup(
             members: [
               PlatformMenuItem(
-                label:
-                    '${practice.mode == PracticeMode.wait ? '✓ ' : ''}Играть самому',
+                label: checked(
+                  practice.mode == PracticeMode.wait,
+                  'Играть самому',
+                  'Wait',
+                ),
                 shortcut: const SingleActivator(
                   LogicalKeyboardKey.digit1,
                   meta: true,
@@ -434,8 +447,11 @@ class GuitarMelodyAppState extends State<GuitarMelodyApp>
                     : null,
               ),
               PlatformMenuItem(
-                label:
-                    '${practice.mode == PracticeMode.rhythm ? '✓ ' : ''}В темпе BPM',
+                label: checked(
+                  practice.mode == PracticeMode.rhythm,
+                  'В темпе BPM',
+                  'Rhythm',
+                ),
                 shortcut: const SingleActivator(
                   LogicalKeyboardKey.digit2,
                   meta: true,
@@ -445,8 +461,11 @@ class GuitarMelodyAppState extends State<GuitarMelodyApp>
                     : null,
               ),
               PlatformMenuItem(
-                label:
-                    '${practice.mode == PracticeMode.listen ? '✓ ' : ''}Слушать партию',
+                label: checked(
+                  practice.mode == PracticeMode.listen,
+                  'Слушать партию',
+                  'Listen',
+                ),
                 shortcut: const SingleActivator(
                   LogicalKeyboardKey.digit3,
                   meta: true,
@@ -460,7 +479,7 @@ class GuitarMelodyAppState extends State<GuitarMelodyApp>
           PlatformMenuItemGroup(
             members: [
               PlatformMenuItem(
-                label: '${practice.metronome ? '✓ ' : ''}Метроном',
+                label: checked(practice.metronome, 'Метроном', 'Metronome'),
                 shortcut: const SingleActivator(
                   LogicalKeyboardKey.keyM,
                   meta: true,
@@ -474,7 +493,11 @@ class GuitarMelodyAppState extends State<GuitarMelodyApp>
                     : null,
               ),
               PlatformMenuItem(
-                label: '${practice.countIn ? '✓ ' : ''}Отсчёт перед стартом',
+                label: checked(
+                  practice.countIn,
+                  'Отсчёт перед стартом',
+                  'Count-in',
+                ),
                 onSelected: canOpenModal
                     ? () {
                         practice.setCountIn(!practice.countIn);
@@ -483,7 +506,7 @@ class GuitarMelodyAppState extends State<GuitarMelodyApp>
                     : null,
               ),
               PlatformMenuItem(
-                label: 'Темп и метроном…',
+                label: context.tr('Темп и метроном…', 'Tempo and metronome…'),
                 shortcut: const SingleActivator(
                   LogicalKeyboardKey.keyT,
                   meta: true,
@@ -494,7 +517,11 @@ class GuitarMelodyAppState extends State<GuitarMelodyApp>
                     : null,
               ),
               PlatformMenuItem(
-                label: '${practice.loop ? '✓ ' : ''}Повтор фрагмента A–B…',
+                label: checked(
+                  practice.loop,
+                  'Повтор фрагмента A–B…',
+                  'A–B loop…',
+                ),
                 shortcut: const SingleActivator(
                   LogicalKeyboardKey.keyL,
                   meta: true,
@@ -508,13 +535,16 @@ class GuitarMelodyAppState extends State<GuitarMelodyApp>
         ],
       ),
       PlatformMenu(
-        label: 'Вид',
+        label: context.tr('Вид', 'View'),
         menus: [
           PlatformMenuItemGroup(
             members: [
               PlatformMenuItem(
-                label:
-                    '${!studio.tuner && !studio.chordCatalogOpen ? '✓ ' : ''}Рабочая область',
+                label: checked(
+                  !studio.tuner && !studio.chordCatalogOpen,
+                  'Рабочая область',
+                  'Workspace',
+                ),
                 onSelected: canOpenModal
                     ? () {
                         studio.setChordCatalog(false);
@@ -523,7 +553,7 @@ class GuitarMelodyAppState extends State<GuitarMelodyApp>
                     : null,
               ),
               PlatformMenuItem(
-                label: '${studio.tuner ? '✓ ' : ''}Тюнер',
+                label: checked(studio.tuner, 'Тюнер', 'Tuner'),
                 shortcut: const SingleActivator(
                   LogicalKeyboardKey.keyT,
                   meta: true,
@@ -533,7 +563,11 @@ class GuitarMelodyAppState extends State<GuitarMelodyApp>
                     : null,
               ),
               PlatformMenuItem(
-                label: '${studio.chordCatalogOpen ? '✓ ' : ''}Каталог аккордов',
+                label: checked(
+                  studio.chordCatalogOpen,
+                  'Каталог аккордов',
+                  'Chord catalog',
+                ),
                 shortcut: const SingleActivator(
                   LogicalKeyboardKey.keyK,
                   meta: true,
@@ -545,7 +579,11 @@ class GuitarMelodyAppState extends State<GuitarMelodyApp>
           PlatformMenuItemGroup(
             members: [
               PlatformMenuItem(
-                label: '${studio.sidebarVisible ? '✓ ' : ''}Боковая библиотека',
+                label: checked(
+                  studio.sidebarVisible,
+                  'Боковая библиотека',
+                  'Library sidebar',
+                ),
                 shortcut: const SingleActivator(
                   LogicalKeyboardKey.backslash,
                   meta: true,
@@ -555,16 +593,23 @@ class GuitarMelodyAppState extends State<GuitarMelodyApp>
                     : null,
               ),
               PlatformMenuItem(
-                label: '${studio.showChordPanel ? '✓ ' : ''}Таблица аккордов',
+                label: checked(
+                  studio.showChordPanel,
+                  'Таблица аккордов',
+                  'Track chords',
+                ),
                 onSelected: canOpenModal ? studio.toggleChordPanel : null,
               ),
               PlatformMenuItem(
-                label:
-                    '${studio.showChordHighlights ? '✓ ' : ''}Аккорды в табе',
+                label: checked(
+                  studio.showChordHighlights,
+                  'Аккорды в табе',
+                  'Chords on tab',
+                ),
                 onSelected: canOpenModal ? studio.toggleChordHighlights : null,
               ),
               PlatformMenuItem(
-                label: '${studio.focus ? '✓ ' : ''}Режим фокуса',
+                label: checked(studio.focus, 'Режим фокуса', 'Focus mode'),
                 shortcut: const SingleActivator(
                   LogicalKeyboardKey.keyF,
                   meta: true,
@@ -575,11 +620,19 @@ class GuitarMelodyAppState extends State<GuitarMelodyApp>
                     : null,
               ),
               PlatformMenuItem(
-                label: '${studio.hints ? '✓ ' : ''}Подсказки на грифе',
+                label: checked(
+                  studio.hints,
+                  'Подсказки на грифе',
+                  'Fretboard hints',
+                ),
                 onSelected: canOpenModal ? studio.toggleHints : null,
               ),
               PlatformMenuItem(
-                label: '${studio.showFretboard ? '✓ ' : ''}Показать гриф',
+                label: checked(
+                  studio.showFretboard,
+                  'Показать гриф',
+                  'Show fretboard',
+                ),
                 onSelected: canOpenModal ? studio.toggleFretboard : null,
               ),
             ],
@@ -599,9 +652,9 @@ class GuitarMelodyAppState extends State<GuitarMelodyApp>
       if (PlatformProvidedMenuItem.hasMenu(
         PlatformProvidedMenuItemType.minimizeWindow,
       ))
-        const PlatformMenu(
-          label: 'Окно',
-          menus: [
+        PlatformMenu(
+          label: context.tr('Окно', 'Window'),
+          menus: const [
             PlatformProvidedMenuItem(
               type: PlatformProvidedMenuItemType.minimizeWindow,
             ),
@@ -639,8 +692,8 @@ class GuitarMelodyAppState extends State<GuitarMelodyApp>
           theme: _cachedLightTheme,
           darkTheme: _cachedDarkTheme,
           themeMode: studio.theme,
-          locale: const Locale('ru'),
-          supportedLocales: const [Locale('ru')],
+          locale: studio.language.locale,
+          supportedLocales: AppLanguage.supportedLocales,
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
           home: ListenableBuilder(
             listenable: practice,
@@ -902,7 +955,7 @@ class _GlobalImportStatusBanner extends StatelessWidget {
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      studio.importError!,
+                      context.message(studio.importError!),
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w500,
@@ -911,7 +964,7 @@ class _GlobalImportStatusBanner extends StatelessWidget {
                     ),
                   ),
                   IconButton(
-                    tooltip: 'Закрыть',
+                    tooltip: context.tr('Закрыть', 'Close'),
                     onPressed: () => studio.setImportError(null),
                     style: IconButton.styleFrom(
                       minimumSize: const Size(28, 28),
@@ -962,7 +1015,10 @@ class _FileDropOverlay extends StatelessWidget {
                 ),
                 const SizedBox(height: 14),
                 Text(
-                  'Отпустите файл, чтобы открыть табулатуру',
+                  context.tr(
+                    'Отпустите файл, чтобы открыть табулатуру',
+                    'Drop the file to open the tab',
+                  ),
                   style: TextStyle(
                     fontSize: 20,
                     fontWeight: FontWeight.w700,

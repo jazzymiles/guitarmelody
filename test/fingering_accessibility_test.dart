@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:guitarmelody/models/tab_score.dart';
 import 'package:guitarmelody/ui/current_fingering.dart';
@@ -48,6 +49,9 @@ void main() {
       late StudioColors colors;
       await tester.pumpWidget(
         MaterialApp(
+          locale: const Locale('ru'),
+          supportedLocales: const [Locale('ru')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
           theme: studioTheme(brightness),
           home: Builder(
             builder: (context) {
@@ -81,6 +85,9 @@ void main() {
     }) async {
       await tester.pumpWidget(
         MaterialApp(
+          locale: const Locale('ru'),
+          supportedLocales: const [Locale('ru')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
           theme: studioTheme(Brightness.light),
           home: Scaffold(
             body: Center(
@@ -150,6 +157,9 @@ void main() {
       );
       await tester.pumpWidget(
         MaterialApp(
+          locale: const Locale('ru'),
+          supportedLocales: const [Locale('ru')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
           home: Scaffold(
             body: TabStaff(
               score: score,

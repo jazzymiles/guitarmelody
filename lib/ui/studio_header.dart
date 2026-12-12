@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../l10n/app_strings.dart';
 import '../models/tab_score.dart';
 import '../services/audio_input.dart';
 import '../services/practice_controller.dart';
@@ -70,7 +71,7 @@ class StudioHeader extends StatelessWidget {
         children: [
           // 1. Far-left: Open Tabs icon button first, then Library sidebar toggle, then Mode switch
           IconButton(
-            tooltip: 'Открыть табы · ⌘O',
+            tooltip: context.tr('Открыть табы · ⌘O', 'Open tab · ⌘O'),
             onPressed: importing ? null : onOpenFile,
             style: IconButton.styleFrom(
               backgroundColor: c.surfaceSubtle,
@@ -89,10 +90,10 @@ class StudioHeader extends StatelessWidget {
               toggled: !compactLayout && sidebarVisible,
               child: IconButton(
                 tooltip: compactLayout
-                    ? 'Библиотека'
+                    ? context.tr('Библиотека', 'Library')
                     : sidebarVisible
-                    ? 'Скрыть библиотеку'
-                    : 'Библиотека',
+                    ? context.tr('Скрыть библиотеку', 'Hide library')
+                    : context.tr('Библиотека', 'Library'),
                 onPressed: onToggleSidebar,
                 style: IconButton.styleFrom(
                   backgroundColor: !compactLayout && sidebarVisible
@@ -125,14 +126,14 @@ class StudioHeader extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 _NavTabButton(
-                  title: 'Практика',
+                  title: context.tr('Практика', 'Practice'),
                   active: !tunerActive && !chordCatalogActive,
                   compact: tightScaled,
                   onPressed: onSelectPractice,
                 ),
                 const SizedBox(width: 2),
                 _NavTabButton(
-                  title: 'Тюнер',
+                  title: context.tr('Тюнер', 'Tuner'),
                   active: tunerActive && !chordCatalogActive,
                   compact: tightScaled,
                   onPressed: onSelectTuner,
@@ -154,9 +155,9 @@ class StudioHeader extends StatelessWidget {
             ),
             SizedBox(width: tightScaled ? 4 : 8),
             _HeaderToolButton(
-              tooltip: 'Метроном',
+              tooltip: context.tr('Метроном', 'Metronome'),
               icon: Icons.av_timer_rounded,
-              label: 'Метроном',
+              label: context.tr('Метроном', 'Metronome'),
               showLabel: wide,
               active: practice.metronome,
               accent: accent,
@@ -168,9 +169,11 @@ class StudioHeader extends StatelessWidget {
             SizedBox(width: tightScaled ? 4 : 6),
           ],
           _HeaderToolButton(
-            tooltip: 'Каталог аккордов',
+            tooltip: context.tr('Каталог аккордов', 'Chord catalog'),
             icon: Icons.grid_view_rounded,
-            label: wide ? 'Каталог аккордов' : 'Аккорды',
+            label: wide
+                ? context.tr('Каталог аккордов', 'Chord catalog')
+                : context.tr('Аккорды', 'Chords'),
             showLabel: medium,
             active: chordCatalogActive,
             accent: accent,
@@ -198,7 +201,7 @@ class StudioHeader extends StatelessWidget {
           ),
           SizedBox(width: tightScaled ? 4 : 6),
           IconButton(
-            tooltip: 'Настройки · ⌘,',
+            tooltip: context.tr('Настройки · ⌘,', 'Settings · ⌘,'),
             onPressed: () => onOpenSettings(SettingsSection.input),
             style: IconButton.styleFrom(
               backgroundColor: c.surfaceSubtle,
@@ -345,6 +348,8 @@ class _StudioScrubConsoleState extends State<_StudioScrubConsole> {
     final hasEvents = score.events.isNotEmpty;
     final currentMeasure = hasEvents ? practice.current.measure : 1;
     final totalMeasures = hasEvents ? score.measureCount : 1;
+    String barPosition(int bar) =>
+        context.tr('$bar из $totalMeasures', '$bar of $totalMeasures');
 
     return Container(
       constraints: const BoxConstraints(minHeight: 34),
@@ -358,15 +363,19 @@ class _StudioScrubConsoleState extends State<_StudioScrubConsole> {
         children: [
           // Draggable & Keyboard-Accessible Measure Scrubber
           Tooltip(
-            message:
-                'Такт: перетащите мышкой или используйте стрелки ↑/↓ при фокусе',
+            message: context.tr(
+              'Такт: перетащите мышкой или используйте стрелки ↑/↓ при фокусе',
+              'Drag or use ↑/↓ to change the bar',
+            ),
             child: Semantics(
-              label: 'Такт',
-              value: '$currentMeasure из $totalMeasures',
-              increasedValue:
-                  '${(currentMeasure + 1).clamp(1, totalMeasures)} из $totalMeasures',
-              decreasedValue:
-                  '${(currentMeasure - 1).clamp(1, totalMeasures)} из $totalMeasures',
+              label: context.tr('Такт', 'Bar'),
+              value: barPosition(currentMeasure),
+              increasedValue: barPosition(
+                (currentMeasure + 1).clamp(1, totalMeasures),
+              ),
+              decreasedValue: barPosition(
+                (currentMeasure - 1).clamp(1, totalMeasures),
+              ),
               onIncrease: hasEvents && currentMeasure < totalMeasures
                   ? () => _stepMeasure(1, currentMeasure, totalMeasures)
                   : null,
@@ -446,7 +455,7 @@ class _StudioScrubConsoleState extends State<_StudioScrubConsole> {
                         children: [
                           if (!widget.compact) ...[
                             Text(
-                              'ТАКТ',
+                              context.tr('ТАКТ', 'BAR'),
                               style: TextStyle(
                                 fontSize: 10,
                                 fontWeight: FontWeight.w600,
@@ -483,11 +492,16 @@ class _StudioScrubConsoleState extends State<_StudioScrubConsole> {
           ),
           // Draggable, Tappable & Keyboard-Accessible Tempo Scrubber
           Tooltip(
-            message:
-                'Темп: перетащите мышкой, стрелки ↑/↓ при фокусе или нажмите для настроек',
+            message: context.tr(
+              'Темп: перетащите мышкой, стрелки ↑/↓ при фокусе или нажмите для настроек',
+              'Drag or use ↑/↓ to adjust the tempo. Click for settings.',
+            ),
             child: Semantics(
               button: true,
-              label: 'Темп и размер такта',
+              label: context.tr(
+                'Темп и размер такта',
+                'Tempo and time signature',
+              ),
               value:
                   '${practice.tempo.round()} BPM, ${score.beatsPerBar}/${score.beatUnit}',
               increasedValue:
@@ -657,26 +671,40 @@ class _HeaderGuitarInputControl extends StatelessWidget {
             : null;
 
         final label = audio.isStarting
-            ? 'Подключение…'
+            ? context.tr('Подключение…', 'Connecting…')
             : hasPlaybackOnlyIssue
-            ? 'Ошибка звука'
+            ? context.tr('Ошибка звука', 'Playback error')
             : hasInputIssue
-            ? 'Ошибка входа'
+            ? context.tr('Ошибка входа', 'Input error')
             : audio.isRunning
             ? (compact
-                  ? 'Вх. ${audio.channel + 1}'
-                  : '${device?.name ?? 'Гитара'} · ${audio.channel + 1}')
-            : (compact ? 'Гитара' : 'Подключить гитару');
+                  ? context.tr(
+                      'Вх. ${audio.channel + 1}',
+                      'In ${audio.channel + 1}',
+                    )
+                  : '${device?.name ?? context.tr('Гитара', 'Guitar')} · ${audio.channel + 1}')
+            : (compact
+                  ? context.tr('Гитара', 'Guitar')
+                  : context.tr('Подключить гитару', 'Connect guitar'));
 
         final statusTooltip = hasPlaybackOnlyIssue
-            ? 'Ошибка воспроизведения — нажмите для настройки звука'
+            ? context.tr(
+                'Ошибка воспроизведения — нажмите для настройки звука',
+                'Playback error · Click to adjust playback settings',
+              )
             : hasInputIssue
-            ? 'Ошибка аудиовхода — нажмите для настройки'
+            ? context.tr(
+                'Ошибка аудиовхода — нажмите для настройки',
+                'Input error · Click to adjust input settings',
+              )
             : !audio.isRunning
-            ? 'Вход выключен — подключить гитару'
+            ? context.tr(
+                'Вход выключен — подключить гитару',
+                'Input is off · Click to connect your guitar',
+              )
             : liveNote != null
-            ? 'Звучит нота $liveNote'
-            : 'Вход: тишина';
+            ? context.tr('Звучит нота $liveNote', 'Detected note $liveNote')
+            : context.tr('Вход: тишина', 'No input signal');
 
         return Tooltip(
           message: statusTooltip,
@@ -865,7 +893,7 @@ class StudioStatusBar extends StatelessWidget {
             children: [
               if (audio.isRunning) ...[
                 Text(
-                  'Сигнал',
+                  context.tr('Сигнал', 'Signal'),
                   style: TextStyle(fontSize: 10.5, color: c.muted),
                 ),
                 const SizedBox(width: 7),
@@ -888,10 +916,19 @@ class StudioStatusBar extends StatelessWidget {
               Expanded(
                 child: Text(
                   tunerActive
-                      ? 'Тюнер гитары · Эталон A4 = 440 Гц'
+                      ? context.tr(
+                          'Тюнер гитары · Эталон A4 = 440 Гц',
+                          'Guitar tuner · Reference A4 = 440 Hz',
+                        )
                       : hasStats
-                      ? 'Сыграно: ${practice.correct}  ·  Точность ${practice.accuracy}%'
-                      : 'Выделяйте петлю A–B прямо на табулатуре · Прокрутка трекпадом или колесом',
+                      ? context.tr(
+                          'Сыграно: ${practice.correct}  ·  Точность ${practice.accuracy}%',
+                          'Correct ${practice.correct}  ·  Accuracy ${practice.accuracy}%',
+                        )
+                      : context.tr(
+                          'Выделяйте петлю A–B прямо на табулатуре · Прокрутка трекпадом или колесом',
+                          'Drag on the tab to loop a section · Scroll with the trackpad or mouse wheel',
+                        ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -906,8 +943,14 @@ class StudioStatusBar extends StatelessWidget {
                 Flexible(
                   child: Text(
                     tunerActive
-                        ? '⌘, — настройки входа и звука  ·  ⌘O — открыть файл'
-                        : 'Пробел — старт/пауза  ·  ←/→ — шаг  ·  ⌘O — открыть файл',
+                        ? context.tr(
+                            '⌘, — настройки входа и звука  ·  ⌘O — открыть файл',
+                            '⌘, input and playback settings  ·  ⌘O open file',
+                          )
+                        : context.tr(
+                            'Пробел — старт/пауза  ·  ←/→ — шаг  ·  ⌘O — открыть файл',
+                            'Space start/pause  ·  ←/→ step  ·  ⌘O open file',
+                          ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 10.5, color: c.muted),

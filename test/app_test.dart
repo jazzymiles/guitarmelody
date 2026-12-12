@@ -79,7 +79,11 @@ class AppTestAudio extends AudioInput {
 }
 
 void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
+  final binding = TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() {
+    binding.platformDispatcher.localesTestValue = const [Locale('ru')];
+    addTearDown(binding.platformDispatcher.clearLocalesTestValue);
+  });
   setUpAll(() async {
     // Load macOS San Francisco so layout metrics match the native app.
     final sfFont = File('/System/Library/Fonts/SFNS.ttf');

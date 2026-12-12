@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:guitarmelody/models/library_metadata.dart';
 import 'package:guitarmelody/models/tab_score.dart';
@@ -118,6 +119,9 @@ void main() {
       TabScore? removed;
       await tester.pumpWidget(
         MaterialApp(
+          locale: const Locale('ru'),
+          supportedLocales: const [Locale('ru')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
           theme: studioTheme(Brightness.light),
           home: Scaffold(
             body: SizedBox(

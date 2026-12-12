@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:guitarmelody/main.dart';
 import 'package:guitarmelody/models/chord_diagram.dart';
@@ -15,7 +16,11 @@ import 'package:guitarmelody/ui/tab_staff.dart';
 import 'app_test.dart';
 
 void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
+  final binding = TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() {
+    binding.platformDispatcher.localesTestValue = const [Locale('ru')];
+    addTearDown(binding.platformDispatcher.clearLocalesTestValue);
+  });
 
   setUpAll(() async {
     final sfFont = File('/System/Library/Fonts/SFNS.ttf');
@@ -80,6 +85,9 @@ void main() {
           late StudioColors colors;
           await tester.pumpWidget(
             MaterialApp(
+              locale: const Locale('ru'),
+              supportedLocales: const [Locale('ru')],
+              localizationsDelegates: GlobalMaterialLocalizations.delegates,
               theme: studioTheme(brightness, preset.accent),
               home: Builder(
                 builder: (context) {
@@ -191,6 +199,9 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
+          locale: const Locale('ru'),
+          supportedLocales: const [Locale('ru')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
           theme: studioTheme(Brightness.light),
           home: const Scaffold(
             body: Center(
@@ -441,6 +452,9 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
+          locale: const Locale('ru'),
+          supportedLocales: const [Locale('ru')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
           theme: studioTheme(Brightness.light),
           home: Scaffold(
             body: Center(

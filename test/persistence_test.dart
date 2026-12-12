@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:guitarmelody/l10n/app_strings.dart';
 import 'package:guitarmelody/services/audio_input.dart';
 import 'package:guitarmelody/services/library_store.dart';
 import 'package:guitarmelody/services/practice_controller.dart';
@@ -79,6 +80,8 @@ E|-------------|
         rawFilename: 'persist.tab',
       );
       studio1.renameScore(studio1.practice.score.id, 'Мой этюд');
+      expect(studio1.language, AppLanguage.system);
+      studio1.setLanguage(AppLanguage.english);
       studio1.setTheme(ThemeMode.dark);
       studio1.setAccent(const Color(0xff3479d1));
       studio1.toggleHints(); // -> false
@@ -121,6 +124,7 @@ E|-------------|
       addTearDown(studio2.dispose);
       await studio2.restore();
 
+      expect(studio2.language, AppLanguage.english);
       expect(studio2.theme, ThemeMode.dark);
       expect(studio2.accent, const Color(0xff3479d1));
       expect(studio2.hints, isFalse);
@@ -428,6 +432,8 @@ E|-------------|
 
       // C05: Trigger an immediate async save, then update tempo and dispose synchronously
       // while the async write is still in flight.
+      expect(studio1.language, AppLanguage.system);
+      studio1.setLanguage(AppLanguage.english);
       studio1.setTheme(ThemeMode.dark);
       await Future<void>.delayed(const Duration(milliseconds: 220));
       studio1.setTheme(ThemeMode.light); // schedules debounced save

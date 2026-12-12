@@ -3,19 +3,25 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../l10n/app_strings.dart';
 import '../models/tab_score.dart';
 import 'palette.dart';
 
-String describeTabNotes(List<TabNote> notes) => notes.isEmpty
-    ? 'Пауза'
-    : notes
-          .map(
-            (note) =>
-                '${note.string}-я струна, '
-                '${note.fret == 0 ? 'открытая, лад 0' : 'лад ${note.fret}'}, '
-                '${note.name}',
-          )
-          .join('; ');
+String describeTabNote(TabNote note, {required bool english}) {
+  if (english) {
+    final position = note.fret == 0 ? 'open, fret 0' : 'fret ${note.fret}';
+    return 'String ${note.string}, $position, ${note.name}';
+  }
+  final position = note.fret == 0 ? 'открытая, лад 0' : 'лад ${note.fret}';
+  return '${note.string}-я струна, $position, ${note.name}';
+}
+
+String describeTabNotes(List<TabNote> notes, {bool english = false}) {
+  if (notes.isEmpty) return english ? 'Rest' : 'Пауза';
+  return notes
+      .map((note) => describeTabNote(note, english: english))
+      .join(english ? '. ' : '; ');
+}
 
 class Fretboard extends StatelessWidget {
   const Fretboard({
@@ -38,9 +44,12 @@ class Fretboard extends StatelessWidget {
     final noteScale = MediaQuery.textScalerOf(
       context,
     ).scale(1.0).clamp(1.0, 1.38);
-    final described = semanticNotes ?? notes;
+    final described = describeTabNotes(
+      semanticNotes ?? notes,
+      english: context.isEnglish,
+    );
     return Semantics(
-      label: 'Аппликатура. ${describeTabNotes(described)}',
+      label: context.tr('Аппликатура. $described', 'Fingering. $described'),
       child: LayoutBuilder(
         builder: (context, constraints) => CustomPaint(
           size: Size(constraints.maxWidth, 138 * (0.82 + 0.18 * noteScale)),

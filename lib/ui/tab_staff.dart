@@ -5,6 +5,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 
+import '../l10n/app_strings.dart';
 import '../models/chord_diagram.dart';
 import '../models/tab_score.dart';
 import 'fretboard.dart';
@@ -591,6 +592,7 @@ class _TabStaffState extends State<TabStaff>
 
         final painter = _TabRibbonPainter(
           score: score,
+          english: context.isEnglish,
           geo: geo,
           scrollOffset: _scrollOffset,
           viewportWidth: viewportWidth,
@@ -704,8 +706,10 @@ class _TabStaffState extends State<TabStaff>
             child: Semantics(
               container: true,
               explicitChildNodes: true,
-              label:
-                  'Табулатура. Перетаскивайте мышкой для выделения петли A–B.',
+              label: context.tr(
+                'Табулатура. Перетаскивайте мышкой для выделения петли A–B.',
+                'Tablature. Drag across the tab to set an A–B loop.',
+              ),
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTapUp: (details) {
@@ -810,6 +814,7 @@ class _TabStaffState extends State<TabStaff>
 class _TabRibbonPainter extends CustomPainter {
   _TabRibbonPainter({
     required this.score,
+    required this.english,
     required this.geo,
     required this.scrollOffset,
     required this.viewportWidth,
@@ -836,6 +841,7 @@ class _TabRibbonPainter extends CustomPainter {
        );
 
   final TabScore score;
+  final bool english;
   final _TimelineGeometry geo;
   final double scrollOffset;
   final double viewportWidth;
@@ -1399,8 +1405,8 @@ class _TabRibbonPainter extends CustomPainter {
             button: true,
             selected: i == index,
             label:
-                'Такт ${score.events[i].measure}. '
-                '${describeTabNotes(score.events[i].notes)}',
+                '${english ? 'Bar' : 'Такт'} ${score.events[i].measure}. '
+                '${describeTabNotes(score.events[i].notes, english: english)}',
             onTap: () => onSeek(i),
           ),
         ),
@@ -1411,6 +1417,7 @@ class _TabRibbonPainter extends CustomPainter {
 
   @override
   bool shouldRebuildSemantics(covariant _TabRibbonPainter oldDelegate) =>
+      oldDelegate.english != english ||
       !identical(oldDelegate.score, score) ||
       !identical(oldDelegate.geo, geo) ||
       oldDelegate.scrollOffset != scrollOffset ||

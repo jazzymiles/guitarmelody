@@ -309,6 +309,7 @@ class TabImporter {
         <
           ({
             String rawName,
+            bool hasGeneratedName,
             List<int> tuning,
             List<TabEvent> events,
             List<String> warnings,
@@ -326,6 +327,7 @@ class TabImporter {
         final parsed = _parseMusicXmlPart(
           entry.part,
           rawName: rawName,
+          hasGeneratedName: !partNames.containsKey(id),
           defaultTempo: fallbackTempo,
         );
         if (parsed.events.isNotEmpty && parsed.events.length <= 20000) {
@@ -362,6 +364,7 @@ class TabImporter {
         TabTrack(
           id: 'track-$i',
           name: label,
+          hasGeneratedName: item.hasGeneratedName,
           tuning: item.tuning,
           events: item.events,
           warnings: item.warnings,
@@ -447,6 +450,7 @@ class TabImporter {
 
   static ({
     String rawName,
+    bool hasGeneratedName,
     List<int> tuning,
     List<TabEvent> events,
     List<String> warnings,
@@ -457,6 +461,7 @@ class TabImporter {
   _parseMusicXmlPart(
     XmlElement part, {
     required String rawName,
+    required bool hasGeneratedName,
     required int defaultTempo,
   }) {
     final warnings = <String>[];
@@ -792,6 +797,7 @@ class TabImporter {
       ..sort((a, b) => a.beat.compareTo(b.beat));
     return (
       rawName: rawName,
+      hasGeneratedName: hasGeneratedName,
       tuning: tuning,
       events: events,
       warnings: warnings.toSet().toList(),
@@ -1042,6 +1048,7 @@ class TabImporter {
             TabTrack(
               id: track.id,
               name: track.name,
+              hasGeneratedName: track.hasGeneratedName,
               tuning: track.tuning,
               events: track.events,
               warnings: _appendRangeWarnings(track.events, track.warnings),
@@ -1059,6 +1066,7 @@ class TabImporter {
         TabTrack(
           id: track.id,
           name: track.name,
+          hasGeneratedName: track.hasGeneratedName,
           tuning: track.tuning,
           events: ChordAnalyzer.enrichEvents(
             track.events,

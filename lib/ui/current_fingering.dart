@@ -2,7 +2,9 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../l10n/app_strings.dart';
 import '../models/tab_score.dart';
+import 'fretboard.dart';
 import 'palette.dart';
 
 /// A fixed-height cue: chords never move the staff or transport controls.
@@ -40,12 +42,18 @@ class CurrentFingering extends StatelessWidget {
     }
     final chord = notes.length > 1;
     final heading = notes.isEmpty
-        ? 'Пауза'
+        ? context.tr('Пауза', 'Rest')
         : chord
         ? showProgress
-              ? 'Аккорд · $done из ${notes.length} струн'
-              : 'Текущий аккорд · ${notes.length} струн'
-        : 'Текущая нота';
+              ? context.tr(
+                  'Аккорд · $done из ${notes.length} струн',
+                  'Chord · $done of ${notes.length} strings',
+                )
+              : context.tr(
+                  'Текущий аккорд · ${notes.length} струн',
+                  'Current chord · ${notes.length} strings',
+                )
+        : context.tr('Текущая нота', 'Current note');
     return SizedBox(
       height: 74,
       child: Column(
@@ -69,7 +77,10 @@ class CurrentFingering extends StatelessWidget {
                 ? Align(
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      'Дайте предыдущей ноте прозвучать',
+                      context.tr(
+                        'Дайте предыдущей ноте прозвучать',
+                        'Let the previous note ring',
+                      ),
                       style: TextStyle(color: colors.muted, fontSize: 13),
                     ),
                   )
@@ -107,16 +118,25 @@ class CurrentFingering extends StatelessWidget {
                           final foreground = completed
                               ? readableTextColor(colors.success, fill)
                               : readableTextColor(accent, fill);
+                          final description = describeTabNote(
+                            note,
+                            english: context.isEnglish,
+                          );
                           return Semantics(
-                            label:
-                                '${note.string}-я струна, '
-                                '${note.fret == 0 ? 'открытая, лад 0' : 'лад ${note.fret}'}, '
-                                '${note.name}${completed ? ', сыграно' : ''}',
+                            label: completed
+                                ? context.tr(
+                                    '$description, сыграно',
+                                    '$description, played',
+                                  )
+                                : description,
                             child: ExcludeSemantics(
                               child: Tooltip(
                                 message: note.fret == 0
-                                    ? 'Открытая струна — зажимать лад не нужно'
-                                    : '${note.string}-я струна, лад ${note.fret}, ${note.name}',
+                                    ? context.tr(
+                                        'Открытая струна — зажимать лад не нужно',
+                                        'Play the open string without pressing a fret',
+                                      )
+                                    : description,
                                 child: Container(
                                   width: cardWidth,
                                   padding: const EdgeInsets.symmetric(
@@ -143,7 +163,10 @@ class CurrentFingering extends StatelessWidget {
                                         children: [
                                           Expanded(
                                             child: Text(
-                                              '${note.string}-я струна',
+                                              context.tr(
+                                                '${note.string}-я струна',
+                                                'String ${note.string}',
+                                              ),
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
                                               style: TextStyle(
@@ -171,7 +194,10 @@ class CurrentFingering extends StatelessWidget {
                                               fit: BoxFit.scaleDown,
                                               alignment: Alignment.centerLeft,
                                               child: Text(
-                                                'Лад ${note.fret}',
+                                                context.tr(
+                                                  'Лад ${note.fret}',
+                                                  'Fret ${note.fret}',
+                                                ),
                                                 style: TextStyle(
                                                   color: foreground,
                                                   fontSize: 15,

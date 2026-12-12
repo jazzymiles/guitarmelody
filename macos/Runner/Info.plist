@@ -58,7 +58,7 @@
 	<key>NSMainNibFile</key>
 	<string>MainMenu</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>GuitarMelody слушает гитару через выбранный аудиовход, чтобы определять ноты и помогать заниматься.</string>
+	<string>GuitarMelody uses the selected audio input to identify the notes you play on your guitar and guide your practice.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 </dict>

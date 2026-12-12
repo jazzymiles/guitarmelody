@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../l10n/app_strings.dart';
 import '../models/library_metadata.dart';
 import '../models/tab_score.dart';
 import 'audio_input.dart';
@@ -34,6 +35,7 @@ class StudioController extends ChangeNotifier {
 
   final List<TabScore> library = <TabScore>[...demoScores];
   LibraryMetadata libraryMetadata = LibraryMetadata();
+  AppLanguage language = AppLanguage.system;
   ThemeMode theme = ThemeMode.light;
   Color accent = const Color(0xff3479d1);
   bool focus = false;
@@ -176,6 +178,10 @@ class StudioController extends ChangeNotifier {
       } catch (_) {
         libraryMetadata = LibraryMetadata();
       }
+      language = AppLanguage.values.firstWhere(
+        (value) => value.name == settings['language'],
+        orElse: () => AppLanguage.system,
+      );
       theme = ThemeMode.values.firstWhere(
         (v) => v.name == _stringPref(settings['theme']),
         orElse: () => ThemeMode.light,
@@ -587,6 +593,13 @@ class StudioController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setLanguage(AppLanguage value) {
+    if (language == value) return;
+    language = value;
+    notifyListeners();
+    unawaited(save());
+  }
+
   void setTheme(ThemeMode value) {
     theme = value;
     notifyListeners();
@@ -695,6 +708,7 @@ class StudioController extends ChangeNotifier {
   }
 
   Map<String, dynamic> _preferencesPayload() => {
+    'language': language.name,
     'theme': theme.name,
     'accent': accent.toARGB32(),
     'hints': hints,

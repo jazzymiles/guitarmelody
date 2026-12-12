@@ -2,32 +2,34 @@
 
 # GuitarMelody
 
-**English** · [Русский](README.ru.md) · [Releases](https://github.com/jazzymiles/guitarmelody/releases) · [Build status](https://github.com/jazzymiles/guitarmelody/actions/workflows/verify.yml)
+**English** · [Russian](README.ru.md) · [Releases](https://github.com/jazzymiles/guitarmelody/releases) · [Build status](https://github.com/jazzymiles/guitarmelody/actions/workflows/verify.yml)
 
 Practice guitar from tablature on your Mac. GuitarMelody listens through a microphone or audio interface, shows where to put your fingers, and follows your playing note by note. Audio processing and file imports run offline.
 
 **[Download GuitarMelody 0.3.0 for Apple Silicon](https://github.com/jazzymiles/guitarmelody/releases/download/v0.3.0-build.6/GuitarMelody-0.3.0-build.6-macOS-arm64.zip)** · macOS 12 or later · [Release notes and SHA-256](https://github.com/jazzymiles/guitarmelody/releases/tag/v0.3.0-build.6)
 
-Open the ZIP in Finder and drag `GuitarMelody.app` into **Applications**. The app is signed with Developer ID and notarized by Apple. The interface is currently in Russian. The tables and steps below include the labels you’ll see on screen.
+Open the ZIP in Finder and drag `GuitarMelody.app` into **Applications**. The app is signed with Developer ID and notarized by Apple. The 0.3.0 download has a Russian interface.
+
+**For the English interface**, [build the current source](#build-and-test). GuitarMelody follows your macOS language preferences and defaults to English if neither English nor Russian is listed. To switch to English, open **Settings** with `⌘,`. Select **Appearance** (the third item in the sidebar) and choose **English** from the **Language** menu at the top. Your choice takes effect immediately and is saved for the next launch. Chord symbols such as **Am**, **F♯m7** and **Cmaj7** stay the same in both languages.
 
 ## Start practicing
 
 Open a built-in exercise or press **⌘O** to load a tab. Choose a mode and press **⌘Enter** to start or pause.
 
-| Mode | On screen | Shortcut | What happens |
-| --- | --- | --- | --- |
-| Wait for notes | Играть самому | ⌘1 | The cursor waits until you play the expected note or chord. |
-| Play in time | В темпе | ⌘2 | The cursor follows the beat at your chosen BPM while the app checks your playing. |
-| Listen | Слушать партию | ⌘3 | Hear the part with your selected guitar sound. No input device is needed. |
+| Mode | Shortcut | What happens |
+| --- | --- | --- |
+| Wait | ⌘1 | The cursor waits until you play the expected note or chord. |
+| Rhythm | ⌘2 | The cursor follows the beat at your chosen BPM while the app checks your playing. |
+| Listen | ⌘3 | Hear the part with your selected guitar sound. No input device is needed. |
 
-Loop a difficult passage with **A–B**, turn on the metronome and count-in, then use **Speed Trainer** to raise the tempo after clean passes. The strip above the tab shows the current string and fret even when you hide fretboard hints. **Fret 0** means an open string.
+Loop a difficult passage with **A–B**, turn on the metronome and count-in, then use **Speed trainer** to raise the tempo after clean passes. The strip above the tab shows the current string and fret even when you hide fretboard hints. **Fret 0** means an open string.
 
 ### Connect your guitar
 
 1. Use a microphone for an acoustic guitar. For an electric guitar, use an **Instrument / Hi-Z** input for passive pickups or a **Line In** input for a preamp or processor.
-2. Open **Settings → Guitar and input** (`Настройки → Гитара и вход`). Choose the device and channel, click **Enable input** (`Включить вход`), and grant macOS microphone access. External audio interfaces also need this permission.
+2. Open **Settings → Guitar input**. Choose the device and channel, click **Enable input**, and grant macOS microphone access. External audio interfaces also need this permission.
 3. Check the level meter and chromatic tuner. Adjust the noise gate until the input goes quiet between notes. Start with a clean sound and headphones. GuitarMelody leaves live monitoring to your audio interface. Enable direct monitoring there to hear your guitar.
-4. Pick again to play the same note twice. If a previous string masks the next note, mute it. For a chord, strum or enable **Check chords one note at a time** (`Проверять аккорды по одной ноте (перебором)`) to check each note separately.
+4. Pick again to play the same note twice. If a previous string masks the next note, mute it. For chords, strum or turn on **Check chords one note at a time** in **Settings → Guitar input** to practice each string separately.
 
 ## Recognition results
 
@@ -67,13 +69,13 @@ Search the local library by title, artist or filename. The `⋯` menu lets you r
 
 ## Playback and display
 
-Preview chord voicings in the chord catalog. Choose a sound in the top bar or under **Playback** (`Воспроизведение`), where **Preview sound** (`Послушать звук`) plays a sample.
+Open **Chord catalog** and click a diagram to hear the chord. Use the arrows to try different fingerings. To compare guitar sounds, open **Settings → Playback**, choose a sound and click **Preview sound**.
 
-- **Steel-string acoustic** is the default. Choose **classical nylon** for a softer tone.
-- **Clean electric** and **overdrive** use compatible GarageBand or Logic instruments when available, with a six-string physical model as the fallback.
+- **Acoustic guitar** uses steel strings by default. Choose **Classical guitar (nylon)** for a softer tone.
+- **Clean electric guitar** and **Overdriven electric guitar** use compatible GarageBand or Logic instruments when available, with a six-string physical model as the fallback.
 - **Custom SoundFont** loads a local `.sf2` or `.dls` bank. **Reference tone** models the plucked strings without samples or amplification.
 
-Under **Appearance** (`Оформление`), choose a light, dark or system theme and one of four color schemes.
+Under **Settings → Appearance**, choose a light, dark or system theme and one of four color schemes.
 
 ## Recognition limits
 

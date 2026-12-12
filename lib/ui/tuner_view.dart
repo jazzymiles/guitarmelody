@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../l10n/app_strings.dart';
 import '../models/tab_score.dart';
 import '../services/audio_input.dart';
 import '../services/practice_controller.dart';
@@ -22,12 +23,14 @@ class TunerView extends StatelessWidget {
   final Color accent;
   final ValueChanged<SettingsSection> onOpenSettings;
 
-  static String _formatCents(int value) {
+  static String _formatCents(BuildContext context, int value) {
     final abs = value.abs();
     final mod100 = abs % 100;
     final mod10 = abs % 10;
     final String noun;
-    if (mod100 >= 11 && mod100 <= 14) {
+    if (context.isEnglish) {
+      noun = abs == 1 ? 'cent' : 'cents';
+    } else if (mod100 >= 11 && mod100 <= 14) {
       noun = 'центов';
     } else if (mod10 == 1) {
       noun = 'цент';
@@ -63,6 +66,7 @@ class TunerView extends StatelessWidget {
         (reading?.rms ?? 0) >= practice.noiseGate;
     final cents = valid ? reading!.cents ?? 0 : 0.0;
     final inTune = valid && cents.abs() < 5;
+    final hz = context.tr('Гц', 'Hz');
     final tuning = practice.score.tuning.length == 6
         ? practice.score.tuning
         : standardGuitarTuning;
@@ -84,7 +88,7 @@ class TunerView extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Настройте гитару',
+                          context.tr('Настройте гитару', 'Tune your guitar'),
                           style: TextStyle(
                             fontSize: 24,
                             fontWeight: FontWeight.w700,
@@ -94,7 +98,10 @@ class TunerView extends StatelessWidget {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          'Сыграйте открытую струну — тюнер покажет отклонение в центах.',
+                          context.tr(
+                            'Сыграйте открытую струну — тюнер покажет отклонение в центах.',
+                            'Play an open string to see how far off pitch it is in cents.',
+                          ),
                           style: TextStyle(color: c.muted, fontSize: 12.5),
                         ),
                       ],
@@ -110,7 +117,9 @@ class TunerView extends StatelessWidget {
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Text(
-                      standard ? 'Стандарт E–E' : 'Строй партии',
+                      standard
+                          ? context.tr('Стандарт E–E', 'Standard E–E')
+                          : context.tr('Строй партии', 'Track tuning'),
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
@@ -170,14 +179,26 @@ class TunerView extends StatelessWidget {
                         ),
                         child: Text(
                           !audio.isRunning
-                              ? 'Включите аудиовход'
+                              ? context.tr(
+                                  'Включите аудиовход',
+                                  'Enable audio input',
+                                )
                               : !valid
-                              ? 'Сыграйте открытую струну'
+                              ? context.tr(
+                                  'Сыграйте открытую струну',
+                                  'Play an open string',
+                                )
                               : inTune
-                              ? 'Струна настроена'
+                              ? context.tr('Струна настроена', 'In tune')
                               : cents < 0
-                              ? 'Ниже эталона — чуть подтяните'
-                              : 'Выше эталона — чуть ослабьте',
+                              ? context.tr(
+                                  'Ниже эталона — чуть подтяните',
+                                  'Flat — tighten the string slightly',
+                                )
+                              : context.tr(
+                                  'Выше эталона — чуть ослабьте',
+                                  'Sharp — loosen the string slightly',
+                                ),
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
@@ -278,9 +299,7 @@ class TunerView extends StatelessWidget {
                                       ),
                                     ),
                                     Text(
-                                      valid
-                                          ? _formatCents(cents.round())
-                                          : '0 центов',
+                                      _formatCents(context, cents.round()),
                                       style: TextStyle(
                                         fontSize: 11.5,
                                         fontWeight: FontWeight.w600,
@@ -307,8 +326,11 @@ class TunerView extends StatelessWidget {
                     const SizedBox(height: 10),
                     Text(
                       valid
-                          ? '${reading!.frequency!.toStringAsFixed(1)} Гц  ·  A4 = 440 Гц'
-                          : 'Эталон A4 = 440 Гц',
+                          ? '${reading!.frequency!.toStringAsFixed(1)} $hz  ·  A4 = 440 $hz'
+                          : context.tr(
+                              'Эталон A4 = 440 Гц',
+                              'Reference A4 = 440 Hz',
+                            ),
                       style: TextStyle(
                         color: c.muted,
                         fontSize: 11.5,
@@ -337,10 +359,10 @@ class TunerView extends StatelessWidget {
                       ),
                       label: Text(
                         audio.isStarting
-                            ? 'Подключение…'
+                            ? context.tr('Подключение…', 'Connecting…')
                             : audio.isRunning
-                            ? 'Выключить вход'
-                            : 'Включить вход',
+                            ? context.tr('Выключить вход', 'Disable input')
+                            : context.tr('Включить вход', 'Enable input'),
                       ),
                     ),
                   ],
@@ -374,7 +396,10 @@ class TunerView extends StatelessWidget {
               const SizedBox(height: 10),
               Center(
                 child: Text(
-                  'Нажмите на струну, чтобы прослушать эталонную ноту',
+                  context.tr(
+                    'Нажмите на струну, чтобы прослушать эталонную ноту',
+                    'Click a string to hear its reference pitch',
+                  ),
                   style: TextStyle(color: c.muted, fontSize: 11),
                 ),
               ),
@@ -427,7 +452,7 @@ class _ReferenceStringButton extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            '$stringNumber стр.',
+            context.tr('$stringNumber стр.', 'String $stringNumber'),
             style: TextStyle(
               fontSize: 10,
               color: c.muted,

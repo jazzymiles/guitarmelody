@@ -9,32 +9,44 @@ class StudioSchemePreset {
     required this.accent,
     required this.title,
     required this.subtitle,
+    required this.englishTitle,
+    required this.englishSubtitle,
   });
 
   final Color accent;
   final String title;
   final String subtitle;
+  final String englishTitle;
+  final String englishSubtitle;
 }
 
 const studioSchemePresets = <StudioSchemePreset>[
   StudioSchemePreset(
     accent: Color(0xff3479d1),
     title: 'Студийный синий',
+    englishTitle: 'Studio blue',
+    englishSubtitle: 'Cobalt on white',
     subtitle: 'Чистый кобальт на нейтральном белом полотне',
   ),
   StudioSchemePreset(
     accent: Color(0xffd68128),
     title: 'Янтарь и графит',
+    englishTitle: 'Amber and graphite',
+    englishSubtitle: 'Warm copper accents',
     subtitle: 'Тёплый медный акцент для долгой практики',
   ),
   StudioSchemePreset(
     accent: Color(0xffd13c85),
     title: 'Винный кармин',
+    englishTitle: 'Carmine red',
+    englishSubtitle: 'Ruby note highlights',
     subtitle: 'Контрастный рубиновый маркер активных нот',
   ),
   StudioSchemePreset(
     accent: Color(0xff5b6b82),
     title: 'Тушь и бумага',
+    englishTitle: 'Ink and paper',
+    englishSubtitle: 'Monochrome notation',
     subtitle: 'Спокойная академическая монохромная партитура',
   ),
 ];
