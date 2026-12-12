@@ -275,6 +275,36 @@ class ChordAnalyzer {
     return bestName;
   }
 
+  static bool _isStrum(TabEvent event) =>
+      event.stroke != StrokeKind.arpeggio &&
+      (event.notes.length >= 3 ||
+          (event.notes.length == 2 &&
+              (event.notes.first.string - event.notes.last.string).abs() < 3));
+
+  /// Detect the hand's subdivision from chord onsets within one bar.
+  /// A single syncopation, triplets or a run of melody notes are insufficient
+  /// evidence to change the offbeat eighths from upstrokes to downstrokes.
+  static bool _usesSixteenths(List<TabEvent> events, int start) {
+    final bar = events[start].measure;
+    int? previous;
+    final offbeats = <int>{};
+    for (var i = start; i < events.length && events[i].measure == bar; i++) {
+      final event = events[i];
+      if (!_isStrum(event)) continue;
+      final position = event.beat * 4;
+      if (!position.isFinite) return false;
+      final slot = position.round();
+      // Allow small MIDI timing deviations (up to 1/6 of a sixteenth).
+      if ((position - slot).abs() > 1 / 6) return false;
+      if (previous != null && slot == previous + 1) {
+        // Two adjacent gaps around one upstroke count as one piece of evidence.
+        offbeats.add(slot.isOdd ? slot : previous);
+      }
+      previous = slot;
+    }
+    return offbeats.length >= 2;
+  }
+
   /// Adds inferred `chordName` and right-hand `stroke` (`↓` / `↑` / `⌇`)
   /// to events that do not already carry explicit annotations.
   static List<TabEvent> enrichEvents(
@@ -287,12 +317,18 @@ class ChordAnalyzer {
     final result = <TabEvent>[];
     String? activeChordInBar;
     int? activeBar;
+    var sixteenths = false;
 
     for (var i = 0; i < events.length; i++) {
       final e = events[i];
       if (e.measure != activeBar) {
         activeBar = e.measure;
         activeChordInBar = null;
+        sixteenths =
+            beatUnit == 4 &&
+            beatsPerBar >= 2 &&
+            beatsPerBar <= 4 &&
+            _usesSixteenths(events, i);
       }
 
       final explicitChord = e.chordName?.trim();
@@ -329,14 +365,12 @@ class ChordAnalyzer {
         final beatUnits = e.beat / beatScale;
         final frac = (beatUnits - beatUnits.roundToDouble()).abs();
         final onMainPulse = frac < 0.12;
-        if (e.notes.length >= 3) {
-          // Multi-string strum: downstroke on main beats, upstroke on subdivisions.
-          stroke = onMainPulse ? StrokeKind.down : StrokeKind.up;
+        if (_isStrum(e)) {
+          // Keep the hand moving through rests instead of alternating by index.
+          final down = sixteenths ? (e.beat * 4).round().isEven : onMainPulse;
+          stroke = down ? StrokeKind.down : StrokeKind.up;
         } else if (e.notes.length == 2) {
-          final span = (e.notes.first.string - e.notes.last.string).abs();
-          stroke = span >= 3
-              ? StrokeKind.arpeggio
-              : (onMainPulse ? StrokeKind.down : StrokeKind.up);
+          stroke = StrokeKind.arpeggio;
         } else {
           // Single-note picking / arpeggio: show subtle alternate or string-travel direction.
           final prev = i > 0 ? events[i - 1] : null;

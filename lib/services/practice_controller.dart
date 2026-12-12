@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import '../models/tab_score.dart';
 import 'audio_input.dart';
+import 'strum_detector.dart';
 
 enum PracticeMode { wait, rhythm, listen }
 
@@ -52,6 +54,10 @@ class PracticeController extends ChangeNotifier {
   int index = 0;
   int correct = 0;
   int mistakes = 0;
+  int correctStrokes = 0;
+  int wrongStrokes = 0;
+  int unclearStrokes = 0;
+  StrokeKind? missedStroke;
   bool running = false;
   bool completed = false;
   bool loop = false;
@@ -96,12 +102,20 @@ class PracticeController extends ChangeNotifier {
 
   // Only the two neighbouring rhythm steps may receive an off-beat hit.
   final Set<int> _preMatchedNextIndices = {};
+  StrokeKind? _preMatchedStroke;
+  bool _pendingForNext = false;
   _MissedRhythmStep? _recentMiss;
+  bool _rejectedThisBeat = false;
+  final _strum = StrumDetector();
+  VoidCallback? _pendingStrum;
+  Timer? _strumTimeout;
 
   bool _disposed = false;
   bool _starting = false;
   int _startRequest = 0;
-  final Stopwatch _stepWatch = Stopwatch();
+  final Stopwatch _stepWatch = clock.stopwatch();
+  final Stopwatch _timeline = clock.stopwatch();
+  Duration _deadline = Duration.zero;
   Duration _stepTimerDuration = Duration.zero;
   DateTime? _stepAnchorTime;
   DateTime? _lastProcessedTime;
@@ -131,6 +145,18 @@ class PracticeController extends ChangeNotifier {
       ? null
       : score.events[index.clamp(0, score.events.length - 1)];
   TabEvent get current => currentOrNull ?? _emptyEvent;
+  StrokeKind? get expectedStroke => _requiredStroke(current);
+
+  StrokeKind? _requiredStroke(TabEvent event) {
+    if (!usesGuitarInput || !_wholeChord(event) || event.suggestedStroke) {
+      return null;
+    }
+    return switch (event.stroke) {
+      StrokeKind.up || StrokeKind.down => event.stroke,
+      _ => null,
+    };
+  }
+
   int get endIndex => score.events.isEmpty
       ? 0
       : (loopEnd ?? score.events.length - 1).clamp(0, score.events.length - 1);
@@ -198,12 +224,18 @@ class PracticeController extends ChangeNotifier {
     loopEnd = null;
     completed = false;
     correct = mistakes = 0;
+    correctStrokes = wrongStrokes = unclearStrokes = 0;
     feedback = null;
     _resetInput();
     if (notify) notifyListeners();
   }
 
   void _resetInput() {
+    _clearStrum();
+    _pendingForNext = false;
+    missedStroke = null;
+    _preMatchedStroke = null;
+    _rejectedThisBeat = false;
     matched.clear();
     matchedNoteIndices.clear();
     _pitchStreak.clear();
@@ -229,7 +261,10 @@ class PracticeController extends ChangeNotifier {
   void _prepareNextStep({required DateTime now, required Set<int> activeNow}) {
     // A timer tick is not a pluck. Keep the physical attack time across
     // beats, and never latch notes that were missed or released in silence.
-    final justMatched = matched.intersection(_stepCarryoverPitches);
+    final justMatched = _rejectedThisBeat
+        ? _stepCarryoverPitches.toSet()
+        : matched.intersection(_stepCarryoverPitches);
+    _rejectedThisBeat = false;
     matched.clear();
     matchedNoteIndices.clear();
     _stepCarryoverPitches
@@ -410,7 +445,12 @@ class PracticeController extends ChangeNotifier {
     }
     loopStart = (start ?? loopStart).clamp(0, score.events.length - 1);
     loopEnd = (end ?? endIndex).clamp(loopStart, score.events.length - 1);
-    if (nextBefore != _nextRhythmIndex()) _preMatchedNextIndices.clear();
+    if (nextBefore != _nextRhythmIndex()) {
+      if (_pendingForNext) _clearStrum();
+      _pendingForNext = false;
+      _preMatchedNextIndices.clear();
+      _preMatchedStroke = null;
+    }
     if (loop && (index < loopStart || index > endIndex)) {
       seek(loopStart, notify: notify);
       return;
@@ -530,6 +570,8 @@ class PracticeController extends ChangeNotifier {
   }
 
   void pause({bool notify = true}) {
+    _clearStrum();
+    _timeline.stop();
     final wasStarting = _starting;
     final wasActive =
         running ||
@@ -588,6 +630,7 @@ class PracticeController extends ChangeNotifier {
     }
     completed = false;
     correct = mistakes = 0;
+    correctStrokes = wrongStrokes = unclearStrokes = 0;
     _loopPassMistakes = 0;
     feedback = null;
     _resetInput();
@@ -634,15 +677,34 @@ class PracticeController extends ChangeNotifier {
   }
 
   void _scheduleStepTimer(double seconds, {required int minMs}) {
+    // Keep an absolute musical deadline. Rounding every sixteenth to a
+    // whole millisecond or accumulating callback latency drifts by a full
+    // strum over a long song. A tempo change starts a new timeline.
+    if (!_timeline.isRunning || _stepWatch.isRunning || !isTimedMode) {
+      _timeline
+        ..reset()
+        ..start();
+      _deadline = Duration.zero;
+    }
     _timer?.cancel();
     _stepWatch
       ..reset()
       ..start();
     _stepTempo = tempo;
     _stepTimerDuration = Duration(
-      milliseconds: (seconds * 1000).round().clamp(minMs, 600000),
+      microseconds: (seconds * 1e6).round().clamp(minMs * 1000, 600000000),
     );
-    _timer = Timer(_stepTimerDuration, _advance);
+    _deadline += _stepTimerDuration;
+    final remaining = _deadline - _timeline.elapsed;
+    // After a long OS stall, resume on this step instead of rushing through
+    // all the skipped beats.
+    if (remaining <= Duration.zero) {
+      _timeline.reset();
+      _deadline = _stepTimerDuration;
+    }
+    final delayMs = ((_deadline - _timeline.elapsed).inMicroseconds / 1000)
+        .round();
+    _timer = Timer(Duration(milliseconds: math.max(1, delayMs)), _advance);
   }
 
   int? _nextRhythmIndex() {
@@ -661,6 +723,8 @@ class PracticeController extends ChangeNotifier {
   }
 
   void _advance({DateTime? triggeredAt, Set<int> activeAtAdvance = const {}}) {
+    // Resolve a chord at the boundary before treating its beat as missed.
+    if (mode == PracticeMode.rhythm && !_pendingForNext) _pendingStrum?.call();
     _stepWatch
       ..stop()
       ..reset();
@@ -674,6 +738,7 @@ class PracticeController extends ChangeNotifier {
     final finishedEvent = current;
 
     if (mode == PracticeMode.rhythm &&
+        !_rejectedThisBeat &&
         finishedEvent.notes.isNotEmpty &&
         matchedNoteIndices.length < finishedEvent.notes.length) {
       final missed = arpeggiateChords
@@ -681,6 +746,7 @@ class PracticeController extends ChangeNotifier {
           : 1;
       mistakes += missed;
       _loopPassMistakes += missed;
+      missedStroke = null;
       feedback = 'Мимо доли';
       _recentMiss = _MissedRhythmStep(
         finishedEvent,
@@ -725,6 +791,7 @@ class PracticeController extends ChangeNotifier {
       } else {
         completed = true;
         running = false;
+        _timeline.stop();
         _metronomeTimer?.cancel();
         _metronomeTimer = null;
         feedback = 'Готово! Можно сыграть ещё раз.';
@@ -739,13 +806,18 @@ class PracticeController extends ChangeNotifier {
     _prepareNextStep(now: now, activeNow: activeAtAdvance);
 
     // Early hits are scored only once the cursor reaches their beat.
-    if (mode == PracticeMode.rhythm && _preMatchedNextIndices.isNotEmpty) {
-      matchedNoteIndices.addAll(_preMatchedNextIndices);
-      matched.addAll(_preMatchedNextIndices.map((i) => current.notes[i].midi));
-      _stepCarryoverPitches.addAll(matched);
-      correct += _credits(current, _preMatchedNextIndices);
-      feedback = 'Верно';
+    if (_pendingForNext) {
+      // The remaining string attacks can fall after the beat boundary.
+      _pendingForNext = false;
       _preMatchedNextIndices.clear();
+    } else if (mode == PracticeMode.rhythm &&
+        _preMatchedNextIndices.isNotEmpty) {
+      if (_gradeStroke(current, _preMatchedStroke)) {
+        _creditCurrent(_preMatchedNextIndices);
+        _stepCarryoverPitches.addAll(matched);
+      }
+      _preMatchedNextIndices.clear();
+      _preMatchedStroke = null;
     }
 
     notifyListeners();
@@ -785,6 +857,8 @@ class PracticeController extends ChangeNotifier {
       attack: reading.attack,
       attackStrength: reading.attackStrength,
       pitches: reading.pitches,
+      fundamentals: reading.fundamentals,
+      spectralOnset: reading.spectralOnset,
       chroma: reading.chroma,
     );
   }
@@ -799,6 +873,8 @@ class PracticeController extends ChangeNotifier {
     bool attack = false,
     double attackStrength = 0,
     List<PitchCandidate> pitches = const [],
+    List<double> fundamentals = const [],
+    double? spectralOnset,
     List<double> chroma = const [],
     DateTime? now,
   }) {
@@ -808,8 +884,16 @@ class PracticeController extends ChangeNotifier {
     final time = now ?? DateTime.now();
     _lastProcessedTime = time;
     _stepAnchorTime ??= time.subtract(_stepWatch.elapsed);
+    if (_pendingStrum != null) {
+      final elapsed = time.difference(_lastAcceptedAt!).inMilliseconds;
+      if (elapsed < 85) _strum.observe(time, fundamentals, pitches);
+      if (elapsed < 85 && !_strum.ready(time, _lastAcceptedAt!)) return;
+      _pendingStrum!();
+      if (!running || elapsed < 85) return;
+    }
     if (!rms.isFinite || rms < noiseGate) {
       _observeQuiet(time);
+      _strum.observe(time, fundamentals, const []);
       return;
     }
     _quietSince = null;
@@ -818,6 +902,13 @@ class PracticeController extends ChangeNotifier {
     final pastCooldown =
         _lastAcceptedAt == null ||
         time.difference(_lastAcceptedAt!).inMilliseconds >= cooldown;
+    _strum.observe(
+      time,
+      fundamentals,
+      pastCooldown ? pitches : const [],
+      spectralOnset: spectralOnset,
+      closeToPrevious: _recent(_lastAcceptedAt, time, 135),
+    );
     final polyphonic = pitches.isNotEmpty || chroma.isNotEmpty;
     // A temporary dropout of secondary candidates must not turn a strum
     // into the single-pitch fallback of a monophonic source.
@@ -862,26 +953,33 @@ class PracticeController extends ChangeNotifier {
       globalAttack: pastCooldown && _recent(_globalAttackAt, time, 150),
     );
 
-    final hits = _matchEvent(current, matchedNoteIndices, frame);
+    final hits = _rejectedThisBeat
+        ? const <int>{}
+        : _matchEvent(current, matchedNoteIndices, frame);
     if (hits.isNotEmpty) {
-      _consumeAttack(current, hits, time);
-      matchedNoteIndices.addAll(hits);
-      matched.addAll(hits.map((i) => current.notes[i].midi));
-      correct += _credits(current, hits);
-      feedback = 'Верно';
-      if (mode == PracticeMode.wait &&
-          matchedNoteIndices.length == current.notes.length) {
-        _advance(triggeredAt: time, activeAtAdvance: candidates.keys.toSet());
-      } else {
+      _consumeAttack(current, hits, time, (observed) {
+        if (_gradeStroke(current, observed)) {
+          _creditCurrent(hits);
+          if (mode == PracticeMode.wait &&
+              matchedNoteIndices.length == current.notes.length) {
+            _advance(
+              triggeredAt: time,
+              activeAtAdvance: candidates.keys.toSet(),
+            );
+            return;
+          }
+        }
         notifyListeners();
-      }
+      });
       return;
     }
     if (mode == PracticeMode.rhythm &&
         (_rescueLateHit(frame) || _captureEarlyHit(frame))) {
       return;
     }
-    if (current.notes.isNotEmpty) _checkWrongPitch(midi, confidence, frame);
+    if (!_rejectedThisBeat && current.notes.isNotEmpty) {
+      _checkWrongPitch(midi, confidence, frame);
+    }
   }
 
   void _observeQuiet(DateTime time) {
@@ -889,6 +987,7 @@ class PracticeController extends ChangeNotifier {
     _pitchStreak.clear();
     _resetWrongStreak();
     if (time.difference(_quietSince!).inMilliseconds < 90) return;
+    _strum.reset();
     _stepCarryoverPitches.clear();
     _stepCarryoverPitchClasses.clear();
     _ringingPitches.clear();
@@ -1016,6 +1115,13 @@ class PracticeController extends ChangeNotifier {
     }
 
     if (!frame.pastCooldown) return false;
+    // A held per-pitch pulse or a harmonic beating against a neighbour
+    // must not create another stroke when there is no new transient.
+    final checkTransient =
+        _requiredStroke(event) != null && _strum.tracksTransients;
+    if (checkTransient && _lastAcceptedAt != null && !_strum.hasTransient) {
+      return false;
+    }
     final exact = targets.where(frame.candidates.containsKey).toSet();
     if (exact.isEmpty) return false;
     final distinctClasses = {for (final m in exact) m % 12};
@@ -1036,7 +1142,8 @@ class PracticeController extends ChangeNotifier {
       };
       if (confirmedClasses.length < 2) return false;
     }
-    return frame.globalAttack ||
+    return (checkTransient && _strum.hasTransient) ||
+        frame.globalAttack ||
         exact.any(
           (m) =>
               _hasPitchAttack(m, frame) ||
@@ -1046,7 +1153,51 @@ class PracticeController extends ChangeNotifier {
         );
   }
 
-  void _consumeAttack(TabEvent event, Set<int> hits, DateTime time) {
+  void _creditCurrent(Set<int> hits) {
+    matchedNoteIndices.addAll(hits);
+    matched.addAll(hits.map((i) => current.notes[i].midi));
+    correct += _credits(current, hits);
+    feedback = 'Верно';
+  }
+
+  bool _gradeStroke(TabEvent event, StrokeKind? observed, {bool late = false}) {
+    missedStroke = null;
+    final required = _requiredStroke(event);
+    if (required == null) return true;
+    if (observed == null) {
+      unclearStrokes++;
+      return true;
+    }
+    if (observed == required) {
+      correctStrokes++;
+      return true;
+    }
+    wrongStrokes++;
+    missedStroke = required;
+    // A late hit already has one missed-beat penalty. In Rhythm an
+    // on-time rejection also closes this beat, so it cannot be scored twice.
+    if (!late) {
+      mistakes++;
+      _loopPassMistakes++;
+      _rejectedThisBeat = mode == PracticeMode.rhythm;
+    }
+    feedback = mode == PracticeMode.wait ? 'Попробуйте ещё раз' : null;
+    return false;
+  }
+
+  void _clearStrum() {
+    _pendingStrum = null;
+    _strumTimeout?.cancel();
+    _strumTimeout = null;
+    _strum.reset();
+  }
+
+  void _consumeAttack(
+    TabEvent event,
+    Set<int> hits,
+    DateTime time,
+    void Function(StrokeKind?) finish,
+  ) {
     for (final i in hits) {
       _stepCarryoverPitches.add(event.notes[i].midi);
     }
@@ -1056,6 +1207,25 @@ class PracticeController extends ChangeNotifier {
     _pendingPitchAttackAt.clear();
     _lastWrong = null;
     _resetWrongStreak();
+    if (_requiredStroke(event) == null) {
+      _strum.reset();
+      finish(null);
+      return;
+    }
+    void resolve() {
+      final observed = _strum.direction(event.notes);
+      _clearStrum();
+      finish(observed);
+    }
+
+    if (_strum.ready(time, time)) {
+      resolve();
+      return;
+    }
+    // The chord can match before the last string sounds. Wait for the
+    // remaining hops, retaining the original hit time for rhythm/cooldown.
+    _pendingStrum = resolve;
+    _strumTimeout = Timer(const Duration(milliseconds: 85), resolve);
   }
 
   bool _rescueLateHit(_PitchFrame frame) {
@@ -1065,15 +1235,18 @@ class PracticeController extends ChangeNotifier {
     if (hits.isEmpty) return false;
     miss.credited.addAll(hits);
     if (miss.credited.length == miss.event.notes.length) _recentMiss = null;
-    _consumeAttack(miss.event, hits, frame.time);
-    final credits = _credits(miss.event, hits);
-    mistakes = math.max(0, mistakes - credits);
-    if (!miss.wrapped) {
-      _loopPassMistakes = math.max(0, _loopPassMistakes - credits);
-    }
-    correct += credits;
-    feedback = 'Верно';
-    notifyListeners();
+    _consumeAttack(miss.event, hits, frame.time, (observed) {
+      if (_gradeStroke(miss.event, observed, late: true)) {
+        final credits = _credits(miss.event, hits);
+        mistakes = math.max(0, mistakes - credits);
+        if (!miss.wrapped) {
+          _loopPassMistakes = math.max(0, _loopPassMistakes - credits);
+        }
+        correct += credits;
+        feedback = 'Верно';
+      }
+      notifyListeners();
+    });
     return true;
   }
 
@@ -1081,7 +1254,8 @@ class PracticeController extends ChangeNotifier {
     if (!_stepWatch.isRunning) return false;
     final nextIndex = _nextRhythmIndex();
     if (nextIndex == null) return false;
-    final hitCurrent = matchedNoteIndices.length == current.notes.length;
+    final hitCurrent =
+        _rejectedThisBeat || matchedNoteIndices.length == current.notes.length;
     // At fast subdivisions the anticipation window must not span the
     // entire current beat.
     final earlyMs = math.min(
@@ -1094,7 +1268,19 @@ class PracticeController extends ChangeNotifier {
     final hits = _matchEvent(next, _preMatchedNextIndices, frame);
     if (hits.isEmpty) return false;
     _preMatchedNextIndices.addAll(hits);
-    _consumeAttack(next, hits, frame.time);
+    _pendingForNext = true;
+    _consumeAttack(next, hits, frame.time, (observed) {
+      if (_pendingForNext) {
+        _preMatchedStroke = observed;
+        _pendingForNext = false;
+      } else {
+        if (_gradeStroke(next, observed)) {
+          _creditCurrent(hits);
+          _stepCarryoverPitches.addAll(matched);
+        }
+        notifyListeners();
+      }
+    });
     return true;
   }
 
@@ -1140,6 +1326,7 @@ class PracticeController extends ChangeNotifier {
         pitch != _lastWrong) {
       _lastWrong = pitch;
       _globalAttackAt = null;
+      missedStroke = null;
       mistakes++;
       _loopPassMistakes++;
       feedback = 'Попробуйте ещё раз';
@@ -1149,6 +1336,7 @@ class PracticeController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _clearStrum();
     _disposed = true;
     ++_startRequest;
     _timer?.cancel();

@@ -876,11 +876,64 @@ class StudioStatusBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final checked = practice.correctStrokes + practice.wrongStrokes;
+    final unclear = practice.unclearStrokes;
+    final showStrokes =
+        !tunerActive && practice.usesGuitarInput && checked + unclear > 0;
+    final hasStats = practice.correct + practice.mistakes > 0;
+    final total = tunerActive
+        ? context.tr(
+            'Тюнер гитары · Эталон A4 = 440 Гц',
+            'Guitar tuner · Reference A4 = 440 Hz',
+          )
+        : hasStats
+        ? context.tr(
+            'Зачтено ${practice.correct}  ·  Точность ${practice.accuracy}%',
+            'Hits ${practice.correct}  ·  Accuracy ${practice.accuracy}%',
+          )
+        : context.tr(
+            'Выделяйте петлю A–B прямо на табулатуре · Прокрутка трекпадом или колесом',
+            'Drag on the tab to loop a section · Scroll with the trackpad or mouse wheel',
+          );
+    var status = total;
+    String? details;
+    if (showStrokes) {
+      final ratio = checked == 0 ? '—' : '${practice.correctStrokes}/$checked';
+      final directions = context.tr(
+        'Направление $ratio  ·  Неясно $unclear',
+        'Direction $ratio  ·  Unclear $unclear',
+      );
+      final hits = context.tr('Зачтено', 'Hits');
+      status = hasStats
+          ? '$hits ${practice.correct} (${practice.accuracy}%)  ·  $directions'
+          : directions;
+      details = context.tr(
+        'Направление боя. Верно ${practice.correctStrokes}, ошибок ${practice.wrongStrokes}, '
+            'без оценки $unclear. За неясные удары штрафа нет.',
+        'Strum direction. ${practice.correctStrokes} correct, ${practice.wrongStrokes} wrong, '
+            '$unclear unclear. Unclear strokes carry no penalty.',
+      );
+    }
+    final label = Text(
+      status,
+      semanticsLabel: details != null && hasStats
+          ? '$total. $details'
+          : details,
+      maxLines: showStrokes ? 2 : 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        fontSize: 10.5,
+        color: StudioColors(context).muted,
+        fontFeatures: hasStats || showStrokes ? tabularFigures : null,
+      ),
+    );
     return ListenableBuilder(
       listenable: audio,
-      builder: (context, _) {
+      child: details == null
+          ? label
+          : Tooltip(message: details, excludeFromSemantics: true, child: label),
+      builder: (context, child) {
         final c = StudioColors(context);
-        final hasStats = practice.correct + practice.mistakes > 0;
         final textScale = MediaQuery.textScalerOf(context).scale(1.0);
         return Container(
           constraints: const BoxConstraints(minHeight: 26),
@@ -913,32 +966,8 @@ class StudioStatusBar extends StatelessWidget {
                 ),
                 const SizedBox(width: 14),
               ],
-              Expanded(
-                child: Text(
-                  tunerActive
-                      ? context.tr(
-                          'Тюнер гитары · Эталон A4 = 440 Гц',
-                          'Guitar tuner · Reference A4 = 440 Hz',
-                        )
-                      : hasStats
-                      ? context.tr(
-                          'Сыграно: ${practice.correct}  ·  Точность ${practice.accuracy}%',
-                          'Correct ${practice.correct}  ·  Accuracy ${practice.accuracy}%',
-                        )
-                      : context.tr(
-                          'Выделяйте петлю A–B прямо на табулатуре · Прокрутка трекпадом или колесом',
-                          'Drag on the tab to loop a section · Scroll with the trackpad or mouse wheel',
-                        ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    color: c.muted,
-                    fontFeatures: hasStats ? tabularFigures : null,
-                  ),
-                ),
-              ),
-              if (textScale < 1.55) ...[
+              Expanded(flex: showStrokes ? 2 : 1, child: child!),
+              if (textScale < 1.55 && (!showStrokes || textScale < 1.2)) ...[
                 const SizedBox(width: 12),
                 Flexible(
                   child: Text(

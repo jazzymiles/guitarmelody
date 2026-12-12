@@ -446,8 +446,8 @@ class PracticeWorkspace extends StatelessWidget {
                                 child: Text(
                                   hasSuggestedStrokes
                                       ? context.tr(
-                                          '↓ ↑ — рекомендуемый бой и штрих   ·   выделите мышкой по табе для петли A–B',
-                                          '↓ ↑ suggested strums and pick strokes   ·   Drag across the tab to set an A–B loop',
+                                          '↓ ↑ — бой   ·   * рекомендуемый бой и штрих без оценки   ·   выделите фрагмент для петли A–B',
+                                          '↓ ↑ strums   ·   * suggested strokes, unscored   ·   Drag across the tab to set an A–B loop',
                                         )
                                       : context.tr(
                                           '↓ ↑ — бой   ·   П V — штрих   ·   выделите мышкой по табе для петли A–B',
@@ -1001,6 +1001,33 @@ class _PracticeCueRow extends StatelessWidget {
     final c = StudioColors(context);
     final notes = practice.current.notes;
     final isChord = notes.length > 1;
+    final missed = practice.isCountingIn ? null : practice.missedStroke;
+    final retry =
+        missed != null &&
+        practice.mode == PracticeMode.wait &&
+        !practice.completed;
+    final expected = practice.completed || practice.isCountingIn || retry
+        ? null
+        : practice.expectedStroke;
+    final cue = switch (expected) {
+      StrokeKind.down => context.tr('↓ Вниз', '↓ Down'),
+      StrokeKind.up => context.tr('↑ Вверх', '↑ Up'),
+      _ => null,
+    };
+    final feedback = switch (missed) {
+      StrokeKind.down =>
+        retry
+            ? context.tr('Нужно вниз ↓', 'Strum down ↓')
+            : context.tr('Нужно было вниз ↓', 'Expected a downstroke ↓'),
+      StrokeKind.up =>
+        retry
+            ? context.tr('Нужно вверх ↑', 'Strum up ↑')
+            : context.tr('Нужно было вверх ↑', 'Expected an upstroke ↑'),
+      _ =>
+        practice.completed || practice.isCountingIn || practice.feedback == null
+            ? null
+            : context.message(practice.feedback!),
+    };
     final showStringProgress =
         isChord &&
         practice.usesGuitarInput &&
@@ -1041,6 +1068,8 @@ class _PracticeCueRow extends StatelessWidget {
             'Отсчёт перед стартом · доля ${practice.currentCountInBeat} из ${practice.countInTotal}',
             'Count-in · beat ${practice.currentCountInBeat} of ${practice.countInTotal}',
           )
+        : practice.completed && missed != null
+        ? context.tr('Конец партии. Ещё раз?', 'End of track. Play again?')
         : practice.completed
         ? context.tr(
             'Отличная работа. Ещё один круг?',
@@ -1096,14 +1125,18 @@ class _PracticeCueRow extends StatelessWidget {
             Semantics(
               liveRegion: true,
               child: Container(
+                constraints: BoxConstraints(
+                  maxWidth: MediaQuery.sizeOf(context).width * .35,
+                ),
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                 decoration: BoxDecoration(
                   color: c.tint,
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Text(
-                  chordBadge,
+                  cue == null ? chordBadge : '$cue  ·  $chordBadge',
                   maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 11,
                     height: 1.2,
@@ -1129,25 +1162,27 @@ class _PracticeCueRow extends StatelessWidget {
               ),
             ),
           ),
-          if (practice.feedback != null &&
-              !practice.completed &&
-              !practice.isCountingIn)
+          if (feedback != null) ...[
+            const SizedBox(width: 8),
             Semantics(
               liveRegion: true,
               child: Text(
-                context.message(practice.feedback!),
+                feedback,
                 maxLines: 1,
                 style: TextStyle(
                   fontSize: 11.5,
                   height: 1.25,
                   fontWeight: FontWeight.w600,
                   fontFeatures: tabularFigures,
-                  color: practice.feedback == 'Верно'
+                  color: missed != null
+                      ? Theme.of(context).colorScheme.error
+                      : practice.feedback == 'Верно'
                       ? c.success
                       : c.accentText(accent),
                 ),
               ),
             ),
+          ],
         ],
       ),
     );

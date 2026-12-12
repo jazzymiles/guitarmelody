@@ -6,6 +6,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:guitarmelody/models/tab_score.dart';
 import 'package:guitarmelody/services/audio_input.dart';
 import 'package:guitarmelody/services/practice_controller.dart';
 
@@ -140,6 +141,58 @@ void main() {
       expect(await play(strum, [chord]), 1, reason: 'Missing Em at $rate');
     }
   });
+
+  test(
+    'live sweep direction follows the audio with identical tab pitches',
+    () async {
+      const chord = [40, 47, 52, 55, 59, 64];
+      final tab = score([chord]);
+      final notes = [
+        for (final (i, midi) in chord.indexed)
+          TabNote(
+            string: 6 - i,
+            fret: midi - standardGuitarTuning[5 - i],
+            midi: midi,
+          ),
+      ];
+      const arrows = [StrokeKind.down, StrokeKind.up];
+      for (final rate in [44100, 48000, 96000]) {
+        for (final played in arrows) {
+          final order = played == StrokeKind.down
+              ? chord
+              : chord.reversed.toList();
+          final packets = await _replay(
+            executable,
+            rate,
+            _plucks(rate, order, letRing: true, spacing: .010),
+          );
+          for (final target in arrows) {
+            final audio = FakeAudioInput();
+            final p = PracticeController(
+              audio,
+              tab.copyWith(
+                events: [
+                  tab.events.single.copyWith(notes: notes, stroke: target),
+                ],
+              ),
+            );
+            try {
+              await p.toggle();
+              packets.forEach(audio.emitReading);
+              expect(
+                (p.correct, p.correctStrokes, p.wrongStrokes, p.unclearStrokes),
+                target == played ? (1, 1, 0, 0) : (0, 0, 1, 0),
+                reason: 'Played $played for $target at $rate Hz',
+              );
+            } finally {
+              p.dispose();
+              audio.dispose();
+            }
+          }
+        }
+      }
+    },
+  );
 
   for (final rate in [16000, 22050, 44100, 48000, 96000]) {
     test('live pitch to wait-mode cursor at $rate Hz', () async {

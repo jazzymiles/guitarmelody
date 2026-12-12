@@ -585,6 +585,8 @@ final class PitchStreamProcessor {
 
     var value: [String: Any] = [
       "supportsPolyphony": true,
+      "fundamentals": harmonics.fundamentals,
+      "spectralOnset": onsetScore,
       "rms": rms,
       "peak": Double(peak),
       "confidence": resolvedConfidence,
@@ -824,6 +826,10 @@ private struct Partial {
 /// One spectral peak may explain several pitches. Match it once per partial
 /// and re-score the remaining pitches as each string is removed from the mix.
 private final class HarmonicAnalyzer {
+  // The short FFT sees each string rise before long-window pitch validation.
+  // Preserve those relative levels (MIDI 35...96), including quiet hops.
+  private(set) var fundamentals = [Double](repeating: 0, count: 62)
+
   private struct Voice {
     let midi: Int
     let fundamental: Double
@@ -871,6 +877,7 @@ private final class HarmonicAnalyzer {
     guard rms > 0.001 else {
       if !silent {
         for i in voices.indices { voices[i].envelope = PitchEnvelope() }
+        fundamentals = [Double](repeating: 0, count: fundamentals.count)
         silent = true
       }
       return ([], chroma)
@@ -880,7 +887,7 @@ private final class HarmonicAnalyzer {
     let binHz = long == nil ? fastBinHz : fastBinHz / 2
     let tonal = findPeaks(spectrum, binHz: binHz)
     for i in voices.indices {
-      Self.measure(&voices[i], fast: fast, long: long != nil, peaks: frequency,
+      fundamentals[voices[i].midi - 35] = Self.measure(&voices[i], fast: fast, long: long != nil, peaks: frequency,
                    strengths: residual, globalOnset: globalOnset, time: time)
       let pc = voices[i].midi % 12
       chroma[pc] = max(chroma[pc], voices[i].salience)
@@ -928,7 +935,7 @@ private final class HarmonicAnalyzer {
   private static func measure(
     _ voice: inout Voice, fast: [Float], long: Bool, peaks: [Double],
     strengths: [Double], globalOnset: Double, time: Double
-  ) {
+  ) -> Double {
     var energy = 0.0, base = 0.0
     var centsSum = 0.0, weightSum = 0.0
     var salience = 0.0
@@ -962,6 +969,7 @@ private final class HarmonicAnalyzer {
     voice.onset = voice.envelope.update(energy: energy, base: base, globalOnset: globalOnset, time: time)
     voice.cents = weightSum > 0 ? centsSum / weightSum : 0
     voice.salience = support >= 2 || (voice.midi >= 79 && support >= 1) ? salience : 0
+    return base
   }
 
   private func extractVoices() -> [PolyphonicPitchCandidate] {

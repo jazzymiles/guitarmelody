@@ -86,6 +86,8 @@ class PitchReading {
     this.attackStrength = 0,
     this.timestamp = 0,
     this.supportsPolyphony = false,
+    this.fundamentals = const [],
+    this.spectralOnset,
     this.pitches = const [],
     this.chroma = const [],
   });
@@ -107,6 +109,13 @@ class PitchReading {
 
   /// True even while the native analyzer is waiting for stable pitches.
   final bool supportsPolyphony;
+
+  /// Short-window fundamental magnitudes indexed by MIDI - 35.
+  /// Empty on input sources without per-pitch energy measurements.
+  final List<double> fundamentals;
+
+  /// Broad-band attack strength, independent of held per-note pulses.
+  final double? spectralOnset;
 
   /// Active polyphonic pitch candidates extracted via harmonic salience.
   final List<PitchCandidate> pitches;
@@ -134,6 +143,7 @@ class PitchReading {
               .toList(growable: false)
         : const <double>[];
     final isAttack = value['attack'] == true;
+    final levels = value['fundamentals'];
     return PitchReading(
       frequency: (value['frequency'] as num?)?.toDouble(),
       midi: (value['midi'] as num?)?.toDouble(),
@@ -147,6 +157,13 @@ class PitchReading {
           (isAttack ? 0.65 : 0.0),
       timestamp: (value['timestamp'] as num?)?.toDouble() ?? 0,
       supportsPolyphony: value['supportsPolyphony'] == true,
+      spectralOnset: (value['spectralOnset'] as num?)?.toDouble(),
+      fundamentals:
+          levels is List &&
+              levels.length == 62 &&
+              levels.every((v) => v is num && v.isFinite && v >= 0)
+          ? levels.cast<num>().map((v) => v.toDouble()).toList(growable: false)
+          : const [],
       pitches: parsedPitches,
       chroma: parsedChroma,
     );

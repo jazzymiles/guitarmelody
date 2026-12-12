@@ -925,16 +925,20 @@ class _TabRibbonPainter extends CustomPainter {
     TabEvent event,
     bool isActive,
   ) {
-    if (event.notes.isEmpty) return;
+    final stroke = event.stroke;
+    if (event.notes.isEmpty || stroke == StrokeKind.none) return;
     final bottomY = topStringY + 5 * stringGap + 21.5;
-    final isStrumChord = event.notes.length >= 3;
-    var stroke = event.stroke;
-    if (stroke == StrokeKind.none) {
-      stroke = isStrumChord ? StrokeKind.down : StrokeKind.none;
+    if (event.suggestedStroke) {
+      _label(
+        canvas,
+        '*',
+        Offset(screenX + 8, bottomY - 2),
+        colors.muted,
+        size: 10,
+      );
     }
 
-    if (isStrumChord ||
-        (event.notes.length == 2 && stroke != StrokeKind.arpeggio)) {
+    if (event.notes.length >= 2 && stroke != StrokeKind.arpeggio) {
       // Bold, unmistakable vector strum arrow (Бой ↓ / ↑)
       final arrowColor = isActive
           ? colors.accentText(accent)
@@ -961,7 +965,7 @@ class _TabRibbonPainter extends CustomPainter {
           ..lineTo(screenX + 3.6, bot - 3.8);
       }
       canvas.drawPath(head, paint);
-    } else if (stroke == StrokeKind.arpeggio || event.notes.length == 2) {
+    } else if (stroke == StrokeKind.arpeggio) {
       final wavePaint = Paint()
         ..color = isActive ? colors.accentText(accent) : colors.muted
         ..style = PaintingStyle.stroke
@@ -977,7 +981,7 @@ class _TabRibbonPainter extends CustomPainter {
           bottomY + 5,
         );
       canvas.drawPath(wave, wavePaint);
-    } else if (event.notes.length == 1 && stroke != StrokeKind.none) {
+    } else {
       // Crisp vector picking cue: staple (П) for down-pick, wedge (V) for up-pick
       final pickPaint = Paint()
         ..color = colors.muted.withValues(alpha: isActive ? 0.9 : 0.5)
@@ -1391,6 +1395,24 @@ class _TabRibbonPainter extends CustomPainter {
       oldDelegate.noteScale != noteScale ||
       oldDelegate.showChordHighlights != showChordHighlights;
 
+  String _describeEvent(TabEvent event) {
+    final bar = english ? 'Bar' : 'Такт';
+    final notes = describeTabNotes(event.notes, english: english);
+    final stroke = switch (event.stroke) {
+      StrokeKind.none => '',
+      StrokeKind.down => english ? 'Downstroke' : 'Удар вниз',
+      StrokeKind.up => english ? 'Upstroke' : 'Удар вверх',
+      StrokeKind.arpeggio => english ? 'Arpeggio' : 'Арпеджио',
+    };
+    if (event.notes.isEmpty || stroke.isEmpty) {
+      return '$bar ${event.measure}. $notes';
+    }
+    final hint = event.suggestedStroke
+        ? (english ? 'Suggestion. ' : 'Подсказка. ')
+        : '';
+    return '$bar ${event.measure}. $hint$stroke. $notes';
+  }
+
   @override
   SemanticsBuilderCallback get semanticsBuilder => (Size size) {
     final items = <CustomPainterSemantics>[];
@@ -1404,9 +1426,7 @@ class _TabRibbonPainter extends CustomPainter {
             textDirection: TextDirection.ltr,
             button: true,
             selected: i == index,
-            label:
-                '${english ? 'Bar' : 'Такт'} ${score.events[i].measure}. '
-                '${describeTabNotes(score.events[i].notes, english: english)}',
+            label: _describeEvent(score.events[i]),
             onTap: () => onSeek(i),
           ),
         ),
