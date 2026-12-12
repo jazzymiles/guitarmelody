@@ -1,94 +1,100 @@
+<img align="right" src="macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_128.png" width="96" height="96" alt="GuitarMelody app icon">
+
 # GuitarMelody
 
-Приложение для macOS, чтобы разучивать гитарные партии по табулатуре с живым аудиовходом. Загрузите табулатуру, выберите режим и темп — в режиме ожидания курсор ждёт нужную ноту с аудиовхода, в ритмическом режиме ведёт партию по сетке долей, а в режиме прослушивания воспроизводит табулатуру выбранным гитарным тембром.
+**English** · [Русский](README.ru.md) · [Releases](https://github.com/jazzymiles/guitarmelody/releases) · [Build status](https://github.com/jazzymiles/guitarmelody/actions/workflows/verify.yml)
 
-Есть табулатура, интерактивный гриф с подсказками аппликатуры, каталог аккордов с прослушиванием позиций, хроматический тюнер, индикатор уровня сигнала, петля A–B с тренажёром скорости (авторазгон BPM после чистых проходов), метроном, отсчёт перед стартом и встроенные стартовые упражнения. Импортированные партии сохраняются в локальной библиотеке; обработка звука и разбор файлов выполняются полностью офлайн на Mac.
+Practice guitar from tablature on your Mac. GuitarMelody listens through a microphone or audio interface, shows where to put your fingers, and follows your playing note by note. Audio processing and file imports run offline.
 
-Над табулатурой показаны струна и лад текущей ноты (для аккорда — все позиции, **лад 0** — открытая струна). Этот блок остаётся видимым и при скрытых подсказках на грифе. В аккордах сыгранные ноты отмечаются по мере взятия, доступен режим последовательного перебора аккордов.
+**[Download GuitarMelody 0.3.0 for Apple Silicon](https://github.com/jazzymiles/guitarmelody/releases/download/v0.3.0-build.6/GuitarMelody-0.3.0-build.6-macOS-arm64.zip)** · macOS 12 or later · [Release notes and SHA-256](https://github.com/jazzymiles/guitarmelody/releases/tag/v0.3.0-build.6)
 
-Библиотека ищет по названию, исполнителю и имени файла. Меню `⋯` позволяет переименовать запись или скрыть её с возможностью отмены, не затрагивая исходные файлы на диске. Настройки разделены на **Гитара и вход**, **Воспроизведение** и **Оформление** (светлая/тёмная/системная тема и 4 студийные цветовые схемы).
+Open the ZIP in Finder and drag `GuitarMelody.app` into **Applications**. The app is signed with Developer ID and notarized by Apple. The interface is currently in Russian. The tables and steps below include the labels you’ll see on screen.
 
-## Запуск, проверка и нотаризованная сборка
+## Start practicing
 
-Нужны macOS 12.0+, Flutter SDK, Xcode и CocoaPods. Релиз 0.3.0 и проверки GitHub Actions используют Flutter 3.38.5 с Dart 3.10.4.
+Open a built-in exercise or press **⌘O** to load a tab. Choose a mode and press **⌘Enter** to start or pause.
+
+| Mode | On screen | Shortcut | What happens |
+| --- | --- | --- | --- |
+| Wait for notes | Играть самому | ⌘1 | The cursor waits until you play the expected note or chord. |
+| Play in time | В темпе | ⌘2 | The cursor follows the beat at your chosen BPM while the app checks your playing. |
+| Listen | Слушать партию | ⌘3 | Hear the part with your selected guitar sound. No input device is needed. |
+
+Loop a difficult passage with **A–B**, turn on the metronome and count-in, then use **Speed Trainer** to raise the tempo after clean passes. The strip above the tab shows the current string and fret even when you hide fretboard hints. **Fret 0** means an open string.
+
+### Connect your guitar
+
+1. Use a microphone for an acoustic guitar. For an electric guitar, use an **Instrument / Hi-Z** input for passive pickups or a **Line In** input for a preamp or processor.
+2. Open **Settings → Guitar and input** (`Настройки → Гитара и вход`). Choose the device and channel, click **Enable input** (`Включить вход`), and grant macOS microphone access. External audio interfaces also need this permission.
+3. Check the level meter and chromatic tuner. Adjust the noise gate until the input goes quiet between notes. Start with a clean sound and headphones. GuitarMelody leaves live monitoring to your audio interface. Enable direct monitoring there to hear your guitar.
+4. Pick again to play the same note twice. If a previous string masks the next note, mute it. For a chord, strum or enable **Check chords one note at a time** (`Проверять аккорды по одной ноте (перебором)`) to check each note separately.
+
+## Recognition results
+
+We used 40 microphone recordings from [GuitarSet](https://zenodo.org/records/3371780). We tuned the detector on 20 recordings and evaluated it on the **other 20 recordings**. The test set contains 11 solos, 9 accompaniments and 2,672 annotated note onsets. Some guitarists appear in both groups. The baseline is the development snapshot taken before the recognition refactor.
+
+| Metric on held-out recordings | Baseline | 0.3.0 |
+| --- | ---: | ---: |
+| Correct primary pitch in frames with one annotated pitch | 80.7% | **81.8%** |
+| Frame-level pitch F1 | 55.9% | **61.2%** |
+| Note onset F1 with matching pitch | 25.0% | **34.5%** |
+| Exact match of all pitches in multi-note frames | 3.9% | **7.4%** |
+| Share of frames with no annotated notes where the detector reported a pitch ↓ | 53.5% | **48.4%** |
+
+F1 balances precision and recall. Version 0.3.0 reported 6,487 onsets, of which 1,582 matched the annotations (24.4% precision). This covers 59.2% of the annotated onsets (recall). A pitch match requires the correct octave. An onset match also requires the right timing, within ±50 ms after a fixed 48 ms offset. These scores describe the detector before the app compares your playing with the tab.
+
+**What this means for chords.** Recognizing every sounding string remains difficult. Strum mode checks both pitches in a two-note chord. Two shared tones can be enough to accept a larger chord, so similar chords can be confused. Use the note-by-note setting to check a voicing more closely.
+
+**Synthetic tests.** Across five sample rates from 16 to 96 kHz, the [end-to-end test](test/live_pitch_test.dart) credited **120 of 120 notes** in their 150 ms windows. It registered **0 false repeats** in 60 changes to a different note and 45 sustained notes. These controlled signals test the cursor and scoring logic separately from the microphone benchmark.
+
+[Benchmark script](tool/qa/benchmark_pitch.py) · [Full results and methodology in Russian](docs/recognition-audit.md)
+
+## Import tabs and scores
+
+Press **⌘O**, drag a file into the window, or use **Open With** in Finder. Try the [open strings exercise](assets/demo_tabs/open_strings.txt) or the [Guitar Pro example](assets/demo_tabs/example.gp).
+
+| Format | Import behavior |
+| --- | --- |
+| Guitar Pro 3–8 · `.gp3` `.gp4` `.gp5` `.gpx` `.gp` | Switch between supported six-string tracks. Windows-1251 Cyrillic metadata is supported. Playback uses the initial tempo and follows written bar order through repeats. |
+| MusicXML · `.musicxml` `.xml` `.mxl` | Open partwise scores and compressed MXL files, select a part, and use written string and fret positions or automatic fingering. |
+| Standard MIDI · `.mid` `.midi` | Choose a guitar track from a multitrack file and map its pitches to six strings. |
+| ABC · `.abc` | Import notes, chords, meter and tempo with automatic fingering. Playback keeps the initial meter and tempo throughout the piece. |
+| Text tabs · `.txt` `.tab` | Use six lines in `e B G D A E` order, high to low. Multi-digit frets, vertically aligned chords and `Title:`, `Artist:`, `BPM:` headers are supported. |
+
+Files can be up to **8 MB** with **20,000 events per part**. ZIP archives can contain up to 256 entries, with 16 MB per entry and 32 MB total after decompression.
+
+Search the local library by title, artist or filename. The `⋯` menu lets you rename or hide an entry and undo hiding. These actions leave the original file untouched.
+
+## Playback and display
+
+Preview chord voicings in the chord catalog. Choose a sound in the top bar or under **Playback** (`Воспроизведение`), where **Preview sound** (`Послушать звук`) plays a sample.
+
+- **Steel-string acoustic** is the default. Choose **classical nylon** for a softer tone.
+- **Clean electric** and **overdrive** use compatible GarageBand or Logic instruments when available, with a six-string physical model as the fallback.
+- **Custom SoundFont** loads a local `.sf2` or `.dls` bank. **Reference tone** models the plucked strings without samples or amplification.
+
+Under **Appearance** (`Оформление`), choose a light, dark or system theme and one of four color schemes.
+
+## Recognition limits
+
+- The app scores pitch. Playing the same pitch on a different string or fret also counts.
+- The [native pitch tests](test/native/check_pitch.py) cover 102 synthetic tone cases spanning MIDI 24–108. Polyphonic detection covers MIDI 35–96.
+- Automatic fingering assumes a six-string guitar in standard tuning or the tuning supplied by the score.
+- Bends, slides, harmonics and palm muting are not scored as separate techniques.
+
+## Build and test
+
+Install Flutter, Xcode, CocoaPods and Python 3 on macOS. Release 0.3.0 and GitHub Actions use Flutter 3.38.5 with Dart 3.10.4.
 
 ```sh
 flutter pub get
 flutter run -d macos
 ```
 
-Полная проверка (анализатор, модульные и виджет-тесты, нативные проверки pitch/playback/importer и Release-сборка):
+Run `./scripts/verify.sh` for static analysis, Flutter tests, native pitch, playback and importer checks, and a release build. The [0.3.0 release check](https://github.com/jazzymiles/guitarmelody/actions/runs/48959422655) passed. The local Flutter suite passed all **112 tests** for this release.
 
-```sh
-./scripts/verify.sh
-```
-
-Сборка подписанного Developer ID и нотаризованного Apple дистрибутива:
-
-```sh
-./scripts/build_notarized_macos.sh
-```
-
-Готовый нотаризованный бандл и архив сохраняются в `build/distribution/GuitarMelody.app` и `build/distribution/GuitarMelody-<version>-build.<n>-macOS-<arch>.zip`.
-
-Для локальной подписи в Xcode (`macos/Runner.xcworkspace`, схема `Runner`) создайте файл `macos/Runner/Configs/LocalSigning.xcconfig` (игнорируется Git):
-
-```xcconfig
-DEVELOPMENT_TEAM = YOUR_TEAM_ID
-PRODUCT_BUNDLE_IDENTIFIER = com.yourdomain.guitarmelody
-LOCAL_CODE_SIGN_IDENTITY = Apple Development
-```
-
-## Подключение гитары
-
-1. Подключите электрогитару к инструментальному входу аудиоинтерфейса (**Instrument / Hi-Z** для пассивных звукоснимателей, **Line In** для предусилителя/процессора). Акустическую гитару можно слушать через микрофон.
-2. В настройках **Гитара и вход** выберите аудиоустройство и входной канал. Разрешите доступ к микрофону в macOS (разрешение требуется и для внешних USB/Thunderbolt аудиоинтерфейсов).
-3. Включите вход, проверьте уровень сигнала и тюнер. Отрегулируйте порог шума (Noise Gate) под ваше помещение и тракт.
-4. Для точного распознавания используйте чистый сигнал без дисторшна, хоруса и дилея; для прослушивания удобнее наушники.
-5. Выберите режим ожидания или игры в темпе и нажмите старт. При переходе к следующей ноте глушите предыдущую; для двух одинаковых нот подряд нужна новая атака.
-
-Приложение не выводит входной гитарный сигнал на динамики — для мониторинга электрогитары используйте Direct Monitoring аудиоинтерфейса.
-
-## Звук воспроизведения
-
-Тембр выбирается в верхней панели и во вкладке **Воспроизведение** (с кнопкой **Послушать звук**):
-
-- **Акустическая гитара** — сэмплированная гитара со стальными струнами (по умолчанию).
-- **Классическая гитара** — мягкий нейлоновый тембр.
-- **Чистая электрогитара** — многослойный Strat / физическая модель, лёгкая сатурация усилителя и открытый кабинет.
-- **Электрогитара (драйв)** — тёплый источник, перегруз усилителя и закрытый гитарный кабинет.
-- **Свой SoundFont** — пользовательский `.sf2` или `.dls` банк.
-- **Исходный тон** — физическая модель щипка шести струн без сэмплов и усилителя.
-
-Встроенные банки входят в состав приложения. Для электрогитар движок автоматически использует инструменты GarageBand/Logic, если они установлены на Mac, либо переключается на локальную физическую модель шести независимых струн.
-
-## Загрузка табов и нот
-
-Кнопка открытия файла (`⌘O`), перетаскивание в окно и Finder **Открыть в приложении** принимают:
-
-| Формат | Поведение |
-| --- | --- |
-| Guitar Pro `.gp3`, `.gp4`, `.gp5`, `.gpx`, `.gp` | Читаются Guitar Pro 3–8 (включая кириллицу Windows-1251); доступны все найденные партии шестиструнной гитары с переключением дорожек. |
-| MusicXML `.musicxml`, `.xml`, `.mxl` | Поддерживается `score-partwise` и сжатый MXL с переключением партий. Струны и лады берутся из нотации или подбираются автоматически. |
-| Standard MIDI `.mid`, `.midi` | Разбор многодорожечных MIDI-файлов с выбором гитарных дорожек и автоматической раскладкой аппликатуры на 6 струн. |
-| ABC `.abc` | Текстовая нотация ABC с размерами, темпом, аккордами и автоматическим подбором позиций на грифе. |
-| Текст `.txt`, `.tab` | Шесть строк `e B G D A E` сверху вниз, многозначные лады, вертикально выровненные аккорды и заголовки `Title:`, `Artist:`, `BPM:`. |
-
-Максимальный размер входного файла — **8 МБ** (лимиты распаковки архивов: 16 МБ на запись и 32 МБ суммарно, до 20 000 событий в партии). В `assets/demo_tabs/` лежат готовые примеры: `open_strings.txt` и `example.gp`.
-
-## Текущие ограничения
-
-- При игре боем приложение ищет несколько высот одновременно и засчитывает аккорд по основным тонам. Возможны совпадения у разных аккордов с общими нотами. Для проверки каждой ноты включите в настройках «Проверять аккорды по одной ноте (перебором)».
-- Одиночные ноты проверены на синтетических сигналах MIDI 24–108. Для одновременного распознавания нескольких нот используется диапазон MIDI 35–96.
-- Аудиовход определяет высоту ноты (`MIDI`), поэтому та же высота, сыгранная в другой позиции на грифе, также засчитывается.
-- Автоматическая раскладка рассчитана на шестиструнную гитару в стандартном или указанном в табулатуре строе.
-- Бенды, слайды, флажолеты и palm mute пока не оцениваются как отдельные приёмы звукоизвлечения.
-
-## Распознавание игры
-
-[Аудит и результаты на записях GuitarSet](docs/recognition-audit.md) описывают проверку одиночных нот, аккордов и повторных щипков. Сквозной тест для macOS использует синтетический звук и не открывает микрофон.
-
-## Отдельные проверки
+<details>
+<summary>Run individual checks and reproduce the benchmark</summary>
 
 ```sh
 flutter analyze
@@ -96,12 +102,34 @@ flutter test
 python3 test/native/check_pitch.py
 python3 test/native/check_playback.py
 python3 tool/importer/check_native.py
-# Проверка моста Flutter ↔ macOS:
 flutter run -d macos -t tool/qa/native_smoke.dart
 ```
 
-## Зависимости и лицензии
+The optional benchmark reads the original `audio_mono-mic.zip` and `annotation.zip` from [GuitarSet](https://zenodo.org/records/3371780). Put both archives in `build/recognition/` and run the following command for the 20 held-out recordings.
 
-- Импорт Guitar Pro использует **alphaTab 1.8.4** (Mozilla Public License 2.0, <https://github.com/CoderLine/alphaTab>): неизменённая библиотека — `assets/importer/alphaTab.min.js`, текст лицензии — `assets/importer/LICENSE.alphaTab`, адаптер — `assets/importer/normalize.js`.
-- Встроенные банки гитарных тембров распространяются под открытыми лицензиями **MIT** (FluidR3 GM, Frank Wen / Benjamin Gleitzman) и **CC0 1.0** (FreePats Spanish Classical Guitar); полные тексты и атрибуция приведены в `assets/soundfonts/LICENSE_SOUNDFONTS.txt`.
-- Стартовые упражнения, демо-примеры `open_strings.txt`, `example.gp` и тестовый `test/fixtures/exercise.gp` созданы специально для GuitarMelody.
+```sh
+python3 tool/qa/benchmark_pitch.py build/recognition --offset 20 --count 20
+```
+
+</details>
+
+<details>
+<summary>Configure local signing and build a notarized ZIP</summary>
+
+Open `macos/Runner.xcworkspace` in Xcode and choose the `Runner` scheme. For local signing, create `macos/Runner/Configs/LocalSigning.xcconfig`. Git ignores this file.
+
+```xcconfig
+DEVELOPMENT_TEAM = YOUR_TEAM_ID
+PRODUCT_BUNDLE_IDENTIFIER = com.yourdomain.guitarmelody
+LOCAL_CODE_SIGN_IDENTITY = Apple Development
+```
+
+With Developer ID signing and Apple account access configured, run `./scripts/build_notarized_macos.sh`. It submits the app to Apple, attaches the notarization ticket and verifies the result. The app and `GuitarMelody-<version>-build.<n>-macOS-<arch>.zip` are written to `build/distribution/`.
+
+</details>
+
+## Dependencies and credits
+
+- Guitar Pro import uses [alphaTab 1.8.4](https://github.com/CoderLine/alphaTab/tree/v1.8.4) under [MPL 2.0](assets/importer/LICENSE.alphaTab). The [bundled library](assets/importer/alphaTab.min.js) is unmodified. GuitarMelody provides a [JavaScript adapter](assets/importer/normalize.js).
+- The bundled SoundFonts include FluidR3 GM by Frank Wen, distributed by Benjamin Gleitzman under MIT, and FreePats Spanish Classical Guitar under CC0 1.0. See the [licenses and attribution](assets/soundfonts/LICENSE_SOUNDFONTS.txt).
+- The starter exercises, demo tabs and [Guitar Pro test fixture](test/fixtures/exercise.gp) were created for GuitarMelody.
