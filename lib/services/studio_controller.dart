@@ -56,13 +56,39 @@ class StudioController extends ChangeNotifier {
   bool _preferredSidebarVisible = true;
   bool _userSelectedScore = false;
   bool _userChangedSound = false;
+  int _soundSelection = 0;
   bool _syncingScore = false;
   bool _boundDropChannel = false;
   bool _wasRunning = false;
   bool _disposed = false;
+  Object? _lastAudioUiSignature;
+
+  Object _computeAudioUiSignature() => Object.hash(
+    audio.isRunning,
+    audio.isStarting,
+    audio.error,
+    audio.deviceError,
+    audio.playbackError,
+    audio.playbackSound,
+    audio.customSoundFontPath,
+    audio.customSoundFontName,
+    audio.isChangingPlaybackSound,
+    audio.selectedDeviceId,
+    audio.channel,
+    audio.devices.length,
+  );
 
   void _onAudioChanged() {
-    if (!_disposed) notifyListeners();
+    if (_disposed) return;
+    final nextSig = _computeAudioUiSignature();
+    if (nextSig == _lastAudioUiSignature) {
+      // High-rate pitch readings are consumed directly by localized AudioInput
+      // listeners (PracticeController, TunerView, input meter) without rebuilding
+      // the root MaterialApp or ThemeData.
+      return;
+    }
+    _lastAudioUiSignature = nextSig;
+    notifyListeners();
   }
 
   List<TabScore> get visibleLibrary => library
@@ -133,45 +159,67 @@ class StudioController extends ChangeNotifier {
     notifyListeners();
   }
 
+  static bool _boolPref(Object? value, bool fallback) =>
+      value is bool ? value : fallback;
+  static num? _numPref(Object? value) =>
+      value is num && value.toDouble().isFinite ? value : null;
+  static String? _stringPref(Object? value) => value is String ? value : null;
+
   Future<void> restore() async {
     if (!persistState) return;
     final settings = await store.preferences();
     if (_disposed) return;
     _syncingScore = true;
     try {
-      libraryMetadata = LibraryMetadata.fromPreferences(settings);
+      try {
+        libraryMetadata = LibraryMetadata.fromPreferences(settings);
+      } catch (_) {
+        libraryMetadata = LibraryMetadata();
+      }
       theme = ThemeMode.values.firstWhere(
-        (v) => v.name == settings['theme'],
+        (v) => v.name == _stringPref(settings['theme']),
         orElse: () => ThemeMode.light,
       );
-      accent = Color((settings['accent'] as num?)?.toInt() ?? 0xff3479d1);
-      hints = settings['hints'] as bool? ?? true;
-      showFretboard = settings['showFretboard'] as bool? ?? true;
-      fretboardView = settings['fretboardView'] as bool? ?? false;
-      _preferredSidebarVisible = settings['sidebarVisible'] as bool? ?? true;
+      accent = Color(_numPref(settings['accent'])?.toInt() ?? 0xff3479d1);
+      hints = _boolPref(settings['hints'], true);
+      showFretboard = _boolPref(settings['showFretboard'], true);
+      fretboardView = _boolPref(settings['fretboardView'], false);
+      _preferredSidebarVisible = _boolPref(settings['sidebarVisible'], true);
       sidebarVisible = _preferredSidebarVisible;
-      showChordPanel = settings['showChordPanel'] as bool? ?? false;
-      showChordHighlights = settings['showChordHighlights'] as bool? ?? true;
+      showChordPanel = _boolPref(settings['showChordPanel'], false);
+      showChordHighlights = _boolPref(settings['showChordHighlights'], true);
       final restoredMode = PracticeMode.values.firstWhere(
-        (m) => m.name == settings['practiceMode'],
+        (m) => m.name == _stringPref(settings['practiceMode']),
         orElse: () => PracticeMode.wait,
       );
       practice.mode = restoredMode;
-      practice.noiseGate = (settings['noiseGate'] as num?)?.toDouble() ?? .006;
+      practice.noiseGate = (_numPref(settings['noiseGate'])?.toDouble() ?? .006)
+          .clamp(0.001, 0.05);
       practice.setMetronome(settings['metronome'] == true);
       practice.setCountIn(settings['countIn'] == true);
       practice.setArpeggiateChords(settings['arpeggiateChords'] == true);
-      audio.selectedDeviceId = settings['device'] as String?;
-      audio.channel = (settings['channel'] as num?)?.toInt() ?? 0;
+      audio.selectedDeviceId = _stringPref(settings['device']);
+      audio.channel = (_numPref(settings['channel'])?.toInt() ?? 0).clamp(
+        0,
+        64,
+      );
       if (!_userChangedSound) {
-        audio.customSoundFontPath = settings['customSoundFontPath'] as String?;
-        audio.customSoundFontName = settings['customSoundFontName'] as String?;
+        audio.customSoundFontPath = _stringPref(
+          settings['customSoundFontPath'],
+        );
+        audio.customSoundFontName = _stringPref(
+          settings['customSoundFontName'],
+        );
         audio.playbackSound = PlaybackSound.fromPreference(
           settings['playbackSound'],
         );
       }
+    } catch (_) {
+      libraryError =
+          'Часть сохранённых настроек повреждена — применены значения по умолчанию.';
     } finally {
       _syncingScore = false;
+      _lastAudioUiSignature = _computeAudioUiSignature();
     }
     notifyListeners();
     await audio.warmUpPlaybackSound();
@@ -197,17 +245,16 @@ class StudioController extends ChangeNotifier {
     }
     if (_disposed) return;
     if (!_userSelectedScore) {
+      final savedScoreId = _stringPref(settings['score']);
       final rawMatch =
           library
               .where(
-                (s) =>
-                    !libraryMetadata.isHidden(s.id) &&
-                    s.id == settings['score'],
+                (s) => !libraryMetadata.isHidden(s.id) && s.id == savedScoreId,
               )
               .firstOrNull ??
           library.where((s) => !libraryMetadata.isHidden(s.id)).lastOrNull;
       if (rawMatch != null) {
-        loadScore(rawMatch, seekIndex: (settings['index'] as num?)?.toInt());
+        loadScore(rawMatch, seekIndex: _numPref(settings['index'])?.toInt());
       }
     }
     notifyListeners();
@@ -341,7 +388,9 @@ class StudioController extends ChangeNotifier {
     importWarning = null;
     notifyListeners();
     try {
-      final storedName = LibraryStore.sanitizeName(rawFilename);
+      final storedName = persistState
+          ? await store.resolveImportName(rawFilename, bytes)
+          : LibraryStore.sanitizeName(rawFilename);
       final score = await importer.parse(bytes, filename: storedName);
       if (_disposed) return;
       _userSelectedScore = true;
@@ -552,6 +601,7 @@ class StudioController extends ChangeNotifier {
 
   Future<void> changePlaybackSound(PlaybackSound sound) async {
     _userChangedSound = true;
+    final request = ++_soundSelection;
     final wasListening =
         practice.running &&
         !practice.isCountingIn &&
@@ -559,7 +609,7 @@ class StudioController extends ChangeNotifier {
     if (practice.running || practice.isStarting) {
       practice.pause(notify: false);
       await audio.silencePlayback();
-      if (_disposed) return;
+      if (_disposed || request != _soundSelection) return;
       practice.notifyListeners();
     }
     final switched = await audio.setPlaybackSound(sound);
@@ -578,43 +628,69 @@ class StudioController extends ChangeNotifier {
     required String rawFilename,
   }) async {
     _userChangedSound = true;
+    final request = ++_soundSelection;
     if (practice.running || practice.isStarting) {
       practice.pause(notify: false);
       await audio.silencePlayback();
+      if (_disposed || request != _soundSelection) return false;
     }
+    String? candidate;
+    var selected = false;
     try {
-      final savedPath = await store.saveSoundFont(rawFilename, bytes);
-      if (_disposed) return false;
-      final cleanName = LibraryStore.sanitizeName(rawFilename);
-      final ok = await audio.setCustomSoundFont(
-        path: savedPath,
-        name: cleanName,
-        selectIt: true,
+      candidate = await store.saveSoundFont(rawFilename, bytes);
+      if (_disposed || request != _soundSelection) return false;
+      final previous = audio.customSoundFontPath;
+      selected = await audio.setCustomSoundFont(
+        path: candidate,
+        name: LibraryStore.sanitizeName(rawFilename),
       );
-      if (ok && !_disposed) {
-        await save();
+      if (_disposed) return false;
+      if (selected) {
+        await _saveSoundFontSelection(previous);
+      } else if (previous != null && request == _soundSelection) {
+        // The native sampler may have accepted the path before failing to load.
+        await audio.warmUpPlaybackSound();
       }
-      notifyListeners();
-      return ok;
+      return selected;
     } catch (e) {
-      if (!_disposed) {
-        audio.playbackError = 'Не удалось сохранить SoundFont: $e';
-        notifyListeners();
+      if (!_disposed && request == _soundSelection) {
+        audio.reportPlaybackError('Не удалось сохранить SoundFont: $e');
       }
       return false;
+    } finally {
+      if (candidate != null && !selected) {
+        await store.discardManagedSoundFont(candidate);
+      }
     }
   }
 
   Future<void> clearCustomSoundFont() async {
     _userChangedSound = true;
+    final request = ++_soundSelection;
     if (practice.running || practice.isStarting) {
       practice.pause(notify: false);
       await audio.silencePlayback();
+      if (_disposed || request != _soundSelection) return;
     }
-    await audio.setCustomSoundFont(path: null, name: null, selectIt: false);
-    if (!_disposed) {
-      await save();
-      notifyListeners();
+    final previous = audio.customSoundFontPath;
+    final cleared = await audio.setCustomSoundFont(
+      path: null,
+      name: null,
+      selectIt: false,
+    );
+    if (cleared && !_disposed) await _saveSoundFontSelection(previous);
+  }
+
+  Future<void> _saveSoundFontSelection(String? previous) async {
+    await save();
+    if (!persistState || previous == null) return;
+    // Saves are best-effort and may be superseded. Only retire the previous
+    // copy once a restart will also use the new selection.
+    final persisted = await store.preferences();
+    if (persisted.containsKey('playbackSound') &&
+        persisted['customSoundFontPath'] == audio.customSoundFontPath &&
+        previous != audio.customSoundFontPath) {
+      await store.discardManagedSoundFont(previous);
     }
   }
 

@@ -52,7 +52,10 @@ class PracticeWorkspace extends StatelessWidget {
     final score = practice.score;
     final compact = MediaQuery.sizeOf(context).width < 1080;
     final short = MediaQuery.sizeOf(context).height < 780;
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final scaledWrapToolbar = textScale > 1.35 && compact;
     final horizontal = compact ? 18.0 : 24.0;
+    final hasSuggestedStrokes = score.events.any((e) => e.suggestedStroke);
 
     if (studio.visibleLibrary.isEmpty) {
       return Center(
@@ -119,117 +122,215 @@ class PracticeWorkspace extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Score Header Toolbar
-                Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                // Score Header Toolbar (adapts gracefully to 1.5x/2x large text scale)
+                if (scaledWrapToolbar) ...[
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        score.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: short ? 19 : 22,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.4,
+                          color: c.ink,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        score.artist.isEmpty ? score.source : score.artist,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: c.muted, fontSize: 12),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          Text(
-                            score.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: short ? 19 : 22,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: -0.4,
-                              color: c.ink,
+                          if (score.hasMultipleTracks)
+                            TrackSelectorButton(
+                              score: score,
+                              accent: studio.accent,
+                              onSelected: studio.selectTrack,
                             ),
+                          _ToolbarPillToggle(
+                            icon: Icons.label_outline_rounded,
+                            label: 'В табе',
+                            tooltip: studio.showChordHighlights
+                                ? 'Скрыть названия аккордов над табулатурой'
+                                : 'Показать названия аккордов над табулатурой',
+                            active: studio.showChordHighlights,
+                            accent: studio.accent,
+                            onTap: studio.toggleChordHighlights,
                           ),
-                          const SizedBox(height: 2),
-                          Text(
-                            score.artist.isEmpty ? score.source : score.artist,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(color: c.muted, fontSize: 12),
+                          if (chords.isNotEmpty)
+                            _ToolbarPillToggle(
+                              icon: Icons.music_note_rounded,
+                              label: 'Аккорды · ${chords.length}',
+                              tooltip: 'Открыть список аккордов партии внизу',
+                              active: studio.showChordPanel,
+                              accent: studio.accent,
+                              onTap: studio.toggleChordPanel,
+                            ),
+                          if (studio.focus) ...[
+                            _FocusAudioChip(
+                              audio: audio,
+                              onTap: () =>
+                                  onOpenSettings(SettingsSection.input),
+                            ),
+                            IconButton(
+                              tooltip: 'Библиотека',
+                              onPressed: onPickScore,
+                              icon: Icon(
+                                Icons.library_music_outlined,
+                                size: 18,
+                                color: c.muted,
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Открыть табы',
+                              onPressed: onOpenFile,
+                              icon: Icon(
+                                Icons.folder_open_outlined,
+                                size: 18,
+                                color: c.muted,
+                              ),
+                            ),
+                          ],
+                          IconButton(
+                            tooltip: studio.focus
+                                ? 'Выйти из фокуса'
+                                : 'Режим фокуса · ⌘⇧F',
+                            onPressed: studio.toggleFocus,
+                            icon: Icon(
+                              studio.focus
+                                  ? Icons.fullscreen_exit_rounded
+                                  : Icons.fullscreen_rounded,
+                              size: 19,
+                              color: c.muted,
+                            ),
                           ),
                         ],
                       ),
-                    ),
-                    if (score.hasMultipleTracks) ...[
-                      const SizedBox(width: 8),
-                      TrackSelectorButton(
-                        score: score,
-                        accent: studio.accent,
-                        onSelected: studio.selectTrack,
-                      ),
                     ],
-                    const SizedBox(width: 6),
-                    _ToolbarPillToggle(
-                      icon: Icons.label_outline_rounded,
-                      label: compact ? 'В табе' : 'Аккорды в табе',
-                      tooltip: studio.showChordHighlights
-                          ? 'Скрыть названия аккордов над табулатурой'
-                          : 'Показать названия аккордов над табулатурой',
-                      active: studio.showChordHighlights,
-                      accent: studio.accent,
-                      onTap: studio.toggleChordHighlights,
-                    ),
-                    if (chords.isNotEmpty) ...[
+                  ),
+                ] else
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              score.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: short ? 19 : 22,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: -0.4,
+                                color: c.ink,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              score.artist.isEmpty
+                                  ? score.source
+                                  : score.artist,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: c.muted, fontSize: 12),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (score.hasMultipleTracks) ...[
+                        const SizedBox(width: 8),
+                        TrackSelectorButton(
+                          score: score,
+                          accent: studio.accent,
+                          onSelected: studio.selectTrack,
+                        ),
+                      ],
                       const SizedBox(width: 6),
                       _ToolbarPillToggle(
-                        icon: Icons.music_note_rounded,
-                        label: 'Аккорды партии · ${chords.length}',
-                        tooltip: 'Открыть список аккордов партии внизу',
-                        active: studio.showChordPanel,
+                        icon: Icons.label_outline_rounded,
+                        label: compact ? 'В табе' : 'Аккорды в табе',
+                        tooltip: studio.showChordHighlights
+                            ? 'Скрыть названия аккордов над табулатурой'
+                            : 'Показать названия аккордов над табулатурой',
+                        active: studio.showChordHighlights,
                         accent: studio.accent,
-                        onTap: studio.toggleChordPanel,
+                        onTap: studio.toggleChordHighlights,
                       ),
-                    ],
-                    if (studio.focus) ...[
-                      const SizedBox(width: 6),
-                      _FocusAudioChip(
-                        audio: audio,
-                        onTap: () => onOpenSettings(SettingsSection.input),
-                      ),
+                      if (chords.isNotEmpty) ...[
+                        const SizedBox(width: 6),
+                        _ToolbarPillToggle(
+                          icon: Icons.music_note_rounded,
+                          label: 'Аккорды партии · ${chords.length}',
+                          tooltip: 'Открыть список аккордов партии внизу',
+                          active: studio.showChordPanel,
+                          accent: studio.accent,
+                          onTap: studio.toggleChordPanel,
+                        ),
+                      ],
+                      if (studio.focus) ...[
+                        const SizedBox(width: 6),
+                        _FocusAudioChip(
+                          audio: audio,
+                          onTap: () => onOpenSettings(SettingsSection.input),
+                        ),
+                        IconButton(
+                          tooltip: 'Библиотека',
+                          onPressed: onPickScore,
+                          style: IconButton.styleFrom(
+                            minimumSize: const Size(32, 32),
+                            padding: EdgeInsets.zero,
+                          ),
+                          icon: Icon(
+                            Icons.library_music_outlined,
+                            size: 18,
+                            color: c.muted,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Открыть табы',
+                          onPressed: onOpenFile,
+                          style: IconButton.styleFrom(
+                            minimumSize: const Size(32, 32),
+                            padding: EdgeInsets.zero,
+                          ),
+                          icon: Icon(
+                            Icons.folder_open_outlined,
+                            size: 18,
+                            color: c.muted,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(width: 4),
                       IconButton(
-                        tooltip: 'Библиотека',
-                        onPressed: onPickScore,
+                        tooltip: studio.focus
+                            ? 'Выйти из фокуса'
+                            : 'Режим фокуса · ⌘⇧F',
+                        onPressed: studio.toggleFocus,
                         style: IconButton.styleFrom(
                           minimumSize: const Size(32, 32),
                           padding: EdgeInsets.zero,
                         ),
                         icon: Icon(
-                          Icons.library_music_outlined,
-                          size: 18,
-                          color: c.muted,
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: 'Открыть табы',
-                        onPressed: onOpenFile,
-                        style: IconButton.styleFrom(
-                          minimumSize: const Size(32, 32),
-                          padding: EdgeInsets.zero,
-                        ),
-                        icon: Icon(
-                          Icons.folder_open_outlined,
-                          size: 18,
+                          studio.focus
+                              ? Icons.fullscreen_exit_rounded
+                              : Icons.fullscreen_rounded,
+                          size: 19,
                           color: c.muted,
                         ),
                       ),
                     ],
-                    const SizedBox(width: 4),
-                    IconButton(
-                      tooltip: studio.focus
-                          ? 'Выйти из фокуса'
-                          : 'Режим фокуса · ⌘⇧F',
-                      onPressed: studio.toggleFocus,
-                      style: IconButton.styleFrom(
-                        minimumSize: const Size(32, 32),
-                        padding: EdgeInsets.zero,
-                      ),
-                      icon: Icon(
-                        studio.focus
-                            ? Icons.fullscreen_exit_rounded
-                            : Icons.fullscreen_rounded,
-                        size: 19,
-                        color: c.muted,
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
                 SizedBox(height: short ? 8 : 12),
                 if (studio.importing)
                   const Padding(
@@ -279,111 +380,120 @@ class PracticeWorkspace extends StatelessWidget {
                   child: Column(
                     children: [
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(14, 8, 14, 6),
-                        child: Row(
-                          children: [
-                            if (short)
-                              Container(
-                                padding: const EdgeInsets.all(2),
-                                decoration: BoxDecoration(
-                                  color: c.surfaceSubtle,
-                                  borderRadius: BorderRadius.circular(7),
+                        padding: const EdgeInsets.fromLTRB(14, 6, 14, 6),
+                        child: SizedBox(
+                          height: ((short ? 28.0 : 22.0) * textScale)
+                              .ceilToDouble(),
+                          child: Row(
+                            children: [
+                              if (short)
+                                Container(
+                                  padding: const EdgeInsets.all(2),
+                                  decoration: BoxDecoration(
+                                    color: c.surfaceSubtle,
+                                    borderRadius: BorderRadius.circular(7),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      _CompactViewToggleButton(
+                                        label: 'Табулатура',
+                                        selected: !studio.fretboardView,
+                                        onPressed: () =>
+                                            studio.setFretboardView(false),
+                                      ),
+                                      const SizedBox(width: 2),
+                                      _CompactViewToggleButton(
+                                        label: 'Гриф',
+                                        selected: studio.fretboardView,
+                                        onPressed: () =>
+                                            studio.setFretboardView(true),
+                                      ),
+                                    ],
+                                  ),
+                                )
+                              else
+                                Text(
+                                  'ТАБУЛАТУРА',
+                                  style: TextStyle(
+                                    color: c.muted,
+                                    fontSize: 10,
+                                    letterSpacing: 1.0,
+                                    fontWeight: FontWeight.w700,
+                                  ),
                                 ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    _CompactViewToggleButton(
-                                      label: 'Табулатура',
-                                      selected: !studio.fretboardView,
-                                      onPressed: () =>
-                                          studio.setFretboardView(false),
-                                    ),
-                                    const SizedBox(width: 2),
-                                    _CompactViewToggleButton(
-                                      label: 'Гриф',
-                                      selected: studio.fretboardView,
-                                      onPressed: () =>
-                                          studio.setFretboardView(true),
-                                    ),
-                                  ],
-                                ),
-                              )
-                            else
-                              Text(
-                                'ТАБУЛАТУРА',
-                                style: TextStyle(
-                                  color: c.muted,
-                                  fontSize: 10,
-                                  letterSpacing: 1.0,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                '↓ ↑ — бой   ·   П V — штрих   ·   выделите мышкой по табе для петли A–B',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: c.muted,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            if (practice.loop) ...[
-                              Material(
-                                color: c.tint,
-                                borderRadius: BorderRadius.circular(6),
-                                child: InkWell(
-                                  borderRadius: BorderRadius.circular(6),
-                                  onTap: () {
-                                    practice.setLoop(false);
-                                    studio.scheduleSave();
-                                  },
-                                  child: Padding(
-                                    padding: const EdgeInsets.fromLTRB(
-                                      8,
-                                      3,
-                                      6,
-                                      3,
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Text(
-                                          'A–B: такты $safeLoopStart–$safeLoopEnd',
-                                          style: TextStyle(
-                                            fontSize: 10.5,
-                                            fontWeight: FontWeight.w600,
-                                            color: c.accentText(studio.accent),
-                                            fontFeatures: tabularFigures,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 4),
-                                        Icon(
-                                          Icons.close_rounded,
-                                          size: 13,
-                                          color: c.accentText(studio.accent),
-                                        ),
-                                      ],
-                                    ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  hasSuggestedStrokes
+                                      ? '↓ ↑ — рекомендуемый бой и штрих   ·   выделите мышкой по табе для петли A–B'
+                                      : '↓ ↑ — бой   ·   П V — штрих   ·   выделите мышкой по табе для петли A–B',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: c.muted,
                                   ),
                                 ),
                               ),
                               const SizedBox(width: 8),
-                            ],
-                            Text(
-                              score.tuning.reversed
-                                  .map(midiNoteName)
-                                  .join('·'),
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                color: c.muted,
-                                fontFeatures: tabularFigures,
+                              if (practice.loop) ...[
+                                Material(
+                                  color: c.tint,
+                                  borderRadius: BorderRadius.circular(6),
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(6),
+                                    onTap: () {
+                                      practice.setLoop(false);
+                                      studio.scheduleSave();
+                                    },
+                                    child: Padding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                        8,
+                                        2,
+                                        6,
+                                        2,
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Text(
+                                            'A–B: такты $safeLoopStart–$safeLoopEnd',
+                                            style: TextStyle(
+                                              fontSize: 10.5,
+                                              height: 1.2,
+                                              fontWeight: FontWeight.w600,
+                                              color: c.accentText(
+                                                studio.accent,
+                                              ),
+                                              fontFeatures: tabularFigures,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 4),
+                                          Icon(
+                                            Icons.close_rounded,
+                                            size: 13,
+                                            color: c.accentText(studio.accent),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                              ],
+                              Text(
+                                score.tuning.reversed
+                                    .map(midiNoteName)
+                                    .join('·'),
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  color: c.muted,
+                                  fontFeatures: tabularFigures,
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                       Divider(height: 1, color: c.line),
@@ -400,6 +510,7 @@ class PracticeWorkspace extends StatelessWidget {
                                     notes: studio.hints
                                         ? practice.remainingNotes
                                         : const [],
+                                    semanticNotes: practice.remainingNotes,
                                     completedNotes: studio.hints
                                         ? completedNotes
                                         : const [],
@@ -428,13 +539,13 @@ class PracticeWorkspace extends StatelessWidget {
                               matchedIndices: practice.matchedNoteIndices,
                               showProgress: practice.usesGuitarInput,
                               showChordHighlights: studio.showChordHighlights,
-                              height: short ? 216 : 238,
+                              height: short ? 224 : 246,
                             ),
                       Divider(height: 1, color: c.line),
                       Padding(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 14,
-                          vertical: 8,
+                          vertical: 6,
                         ),
                         child: _PracticeCueRow(
                           practice: practice,
@@ -529,6 +640,7 @@ class PracticeWorkspace extends StatelessWidget {
                         notes: studio.hints
                             ? practice.remainingNotes
                             : const [],
+                        semanticNotes: practice.remainingNotes,
                         completedNotes: studio.hints
                             ? completedNotes
                             : const [],
@@ -589,34 +701,39 @@ class _ToolbarPillToggle extends StatelessWidget {
     final c = StudioColors(context);
     return Tooltip(
       message: tooltip,
-      child: Material(
-        color: active ? c.tint : c.surfaceSubtle,
-        borderRadius: BorderRadius.circular(9),
-        child: InkWell(
+      child: Semantics(
+        button: true,
+        selected: active,
+        label: label,
+        child: Material(
+          color: active ? c.tint : c.surfaceSubtle,
           borderRadius: BorderRadius.circular(9),
-          onTap: onTap,
-          child: Container(
-            height: 32,
-            padding: const EdgeInsets.symmetric(horizontal: 11),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  icon,
-                  size: 15,
-                  color: active ? c.accentText(accent) : c.muted,
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-                    color: active ? c.accentText(accent) : c.ink,
-                    fontFeatures: tabularFigures,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(9),
+            onTap: onTap,
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 32),
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    icon,
+                    size: 15,
+                    color: active ? c.accentText(accent) : c.muted,
                   ),
-                ),
-              ],
+                  const SizedBox(width: 6),
+                  Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                      color: active ? c.accentText(accent) : c.ink,
+                      fontFeatures: tabularFigures,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -728,20 +845,25 @@ class _CompactViewToggleButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = StudioColors(context);
-    return Material(
-      color: selected ? c.paper : Colors.transparent,
-      borderRadius: BorderRadius.circular(6),
-      child: InkWell(
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      child: Material(
+        color: selected ? c.paper : Colors.transparent,
         borderRadius: BorderRadius.circular(6),
-        onTap: onPressed,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 11.5,
-              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-              color: selected ? c.ink : c.muted,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(6),
+          onTap: onPressed,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                color: selected ? c.ink : c.muted,
+              ),
             ),
           ),
         ),
@@ -846,6 +968,16 @@ class _PracticeCueRow extends StatelessWidget {
         ? 'Аккорд · ${notes.length} стр.'
         : null;
 
+    String compactPositions(List<TabNote> list) {
+      final ordered = [...list]..sort((a, b) => b.string.compareTo(a.string));
+      return ordered.map((n) => '${n.string} стр. лад ${n.fret}').join(', ');
+    }
+
+    final remaining = practice.remainingNotes;
+    final posSummary = notes.isEmpty
+        ? ''
+        : compactPositions(remaining.isNotEmpty ? remaining : notes);
+
     final text = practice.isCountingIn
         ? 'Отсчёт перед стартом · доля ${practice.currentCountInBeat} из ${practice.countInTotal}'
         : practice.completed
@@ -855,72 +987,84 @@ class _PracticeCueRow extends StatelessWidget {
         : practice.mode == PracticeMode.listen
         ? 'Прослушивание партии · 0 — открытая струна'
         : practice.mode == PracticeMode.rhythm
-        ? 'Игра в темпе ${practice.tempo.round()} BPM — попадайте в долю'
+        ? 'Игра в темпе ${practice.tempo.round()} BPM · $posSummary'
         : isChord
         ? (practice.arpeggiateChords
-              ? 'Переберите выделенные струны по одной'
+              ? 'Переберите по очереди: $posSummary'
               : activeChordName != null
-              ? 'Возьмите аккорд $activeChordName по выделенным струнам'
-              : 'Сыграйте выделенный аккорд')
-        : 'Сыграйте выделенную ноту (${notes.single.string}-я струна, лад ${notes.single.fret})';
+              ? 'Аккорд $activeChordName ($posSummary)'
+              : 'Сыграйте аккорд ($posSummary)')
+        : 'Сыграйте ноту (${notes.single.string}-я струна, лад ${notes.single.fret}, ${notes.single.name})';
 
-    return Row(
-      children: [
-        Container(
-          width: 7,
-          height: 7,
-          decoration: BoxDecoration(color: accent, shape: BoxShape.circle),
-        ),
-        const SizedBox(width: 9),
-        if (chordBadge != null) ...[
-          Semantics(
-            liveRegion: true,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              decoration: BoxDecoration(
-                color: c.tint,
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: Text(
-                chordBadge,
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: c.accentText(accent),
-                  fontFeatures: tabularFigures,
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    return SizedBox(
+      height: (24.0 * textScale).ceilToDouble(),
+      child: Row(
+        children: [
+          Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(color: accent, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 9),
+          if (chordBadge != null) ...[
+            Semantics(
+              liveRegion: true,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: c.tint,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  chordBadge,
+                  maxLines: 1,
+                  style: TextStyle(
+                    fontSize: 11,
+                    height: 1.2,
+                    fontWeight: FontWeight.w700,
+                    color: c.accentText(accent),
+                    fontFeatures: tabularFigures,
+                  ),
                 ),
               ),
             ),
+            const SizedBox(width: 10),
+          ],
+          Expanded(
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                height: 1.25,
+                color: c.ink,
+                fontFeatures: tabularFigures,
+              ),
+            ),
           ),
-          const SizedBox(width: 10),
+          if (practice.feedback != null &&
+              !practice.completed &&
+              !practice.isCountingIn)
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                practice.feedback!,
+                maxLines: 1,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  height: 1.25,
+                  fontWeight: FontWeight.w600,
+                  fontFeatures: tabularFigures,
+                  color: practice.feedback == 'Верно'
+                      ? c.success
+                      : c.accentText(accent),
+                ),
+              ),
+            ),
         ],
-        Expanded(
-          child: Text(
-            text,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 12,
-              color: c.ink,
-              fontFeatures: tabularFigures,
-            ),
-          ),
-        ),
-        if (practice.feedback != null &&
-            !practice.completed &&
-            !practice.isCountingIn)
-          Text(
-            practice.feedback!,
-            style: TextStyle(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w600,
-              fontFeatures: tabularFigures,
-              color: practice.feedback == 'Верно'
-                  ? c.success
-                  : c.accentText(accent),
-            ),
-          ),
-      ],
+      ),
     );
   }
 }

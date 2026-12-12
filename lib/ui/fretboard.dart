@@ -22,31 +22,40 @@ class Fretboard extends StatelessWidget {
     super.key,
     required this.score,
     required this.notes,
+    this.semanticNotes,
     this.completedNotes = const [],
     required this.accent,
   });
 
   final TabScore score;
   final List<TabNote> notes;
+  final List<TabNote>? semanticNotes;
   final List<TabNote> completedNotes;
   final Color accent;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    label: 'Аппликатура. ${describeTabNotes(notes)}',
-    child: LayoutBuilder(
-      builder: (context, constraints) => CustomPaint(
-        size: Size(constraints.maxWidth, 138),
-        painter: _FretPainter(
-          score: score,
-          notes: notes,
-          completedNotes: completedNotes,
-          accent: accent,
-          colors: StudioColors(context),
+  Widget build(BuildContext context) {
+    final noteScale = MediaQuery.textScalerOf(
+      context,
+    ).scale(1.0).clamp(1.0, 1.38);
+    final described = semanticNotes ?? notes;
+    return Semantics(
+      label: 'Аппликатура. ${describeTabNotes(described)}',
+      child: LayoutBuilder(
+        builder: (context, constraints) => CustomPaint(
+          size: Size(constraints.maxWidth, 138 * (0.82 + 0.18 * noteScale)),
+          painter: _FretPainter(
+            score: score,
+            notes: notes,
+            completedNotes: completedNotes,
+            accent: accent,
+            colors: StudioColors(context),
+            noteScale: noteScale,
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _FretPainter extends CustomPainter {
@@ -56,6 +65,7 @@ class _FretPainter extends CustomPainter {
     required this.completedNotes,
     required this.accent,
     required this.colors,
+    this.noteScale = 1.0,
   });
 
   final TabScore score;
@@ -63,6 +73,7 @@ class _FretPainter extends CustomPainter {
   final List<TabNote> completedNotes;
   final Color accent;
   final StudioColors colors;
+  final double noteScale;
 
   void _drawText(Canvas c, String s, Offset p, Color color, double size) {
     final t = TextPainter(
@@ -70,7 +81,7 @@ class _FretPainter extends CustomPainter {
         text: s,
         style: TextStyle(
           color: color,
-          fontSize: size,
+          fontSize: size * noteScale,
           fontFamily: '.AppleSystemUIFont',
           fontWeight: FontWeight.w600,
           fontFeatures: tabularFigures,
@@ -119,7 +130,9 @@ class _FretPainter extends CustomPainter {
         Offset(fx, 26),
         Offset(fx, 118),
         Paint()
-          ..color = isNut ? colors.muted.withValues(alpha: 0.7) : colors.line
+          ..color = isNut
+              ? colors.ink.withValues(alpha: 0.72)
+              : colors.staffLine.withValues(alpha: 0.72)
           ..strokeWidth = isNut ? 3.2 : 1,
       );
       if (f < fretCount) {
@@ -160,8 +173,8 @@ class _FretPainter extends CustomPainter {
         Offset(openLaneLeft, y),
         Offset(size.width - 12, y),
         Paint()
-          ..color = colors.muted.withValues(alpha: .42)
-          ..strokeWidth = .7 + s * .22,
+          ..color = colors.staffLine
+          ..strokeWidth = .8 + s * .22,
       );
     }
 
@@ -170,7 +183,11 @@ class _FretPainter extends CustomPainter {
           ? (openLaneLeft + nutX) / 2
           : nutX + (note.fret - firstFret + .5) * width;
       final y = 29.0 + (note.string - 1) * 17.2;
-      canvas.drawCircle(Offset(x, y), 9.5, Paint()..color = fill);
+      canvas.drawCircle(
+        Offset(x, y),
+        9.5 * (0.85 + 0.15 * noteScale),
+        Paint()..color = fill,
+      );
       _drawText(
         canvas,
         labelText,
@@ -191,6 +208,7 @@ class _FretPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _FretPainter oldDelegate) =>
       oldDelegate.accent != accent ||
+      oldDelegate.noteScale != noteScale ||
       oldDelegate.colors.dark != colors.dark ||
       !listEquals(oldDelegate.score.tuning, score.tuning) ||
       !listEquals(oldDelegate.notes, notes) ||

@@ -190,278 +190,297 @@ class _TempoDialogState extends State<_TempoDialog> {
             _bpmInput.text != currentText) {
           _bpmInput.text = currentText;
         }
-        return Dialog(
-          child: SizedBox(
-            width: 448,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(22, 18, 22, 18),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'В вашем темпе',
-                                style: TextStyle(
-                                  fontSize: 17,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: -0.3,
-                                  color: c.ink,
+        return PopScope(
+          onPopInvokedWithResult: (_, _) => _commitTypedTempo(),
+          child: Dialog(
+            child: SizedBox(
+              width: 448,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(22, 18, 22, 18),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'В вашем темпе',
+                                  style: TextStyle(
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: -0.3,
+                                    color: c.ink,
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                'Точный темп, настукивание ритма и размер такта',
-                                style: TextStyle(fontSize: 12, color: c.muted),
-                              ),
-                            ],
+                                const SizedBox(height: 2),
+                                Text(
+                                  'Точный темп, настукивание ритма и размер такта',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: c.muted,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
+                          IconButton(
+                            tooltip: 'Закрыть',
+                            onPressed: () {
+                              _commitTypedTempo();
+                              Navigator.pop(context);
+                            },
+                            style: IconButton.styleFrom(
+                              backgroundColor: c.surfaceSubtle,
+                              minimumSize: const Size(30, 30),
+                              padding: EdgeInsets.zero,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                            ),
+                            icon: Icon(
+                              Icons.close_rounded,
+                              size: 17,
+                              color: c.ink,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+
+                      // Group 1: BPM & Tap Tempo
+                      Container(
+                        padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+                        decoration: BoxDecoration(
+                          color: c.background,
+                          borderRadius: BorderRadius.circular(12),
                         ),
-                        IconButton(
-                          tooltip: 'Закрыть',
+                        child: Column(
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: SizedBox(
+                                    height: 38,
+                                    child: TextField(
+                                      controller: _bpmInput,
+                                      focusNode: _bpmFocus,
+                                      keyboardType: TextInputType.number,
+                                      inputFormatters: [
+                                        FilteringTextInputFormatter.digitsOnly,
+                                      ],
+                                      style: TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w700,
+                                        color: c.ink,
+                                        fontFeatures: tabularFigures,
+                                      ),
+                                      decoration: InputDecoration(
+                                        suffixText: 'BPM',
+                                        suffixStyle: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                          color: c.muted,
+                                        ),
+                                        filled: true,
+                                        fillColor: c.paper,
+                                        contentPadding:
+                                            const EdgeInsets.symmetric(
+                                              horizontal: 12,
+                                              vertical: 9,
+                                            ),
+                                        border: OutlineInputBorder(
+                                          borderRadius: BorderRadius.circular(
+                                            9,
+                                          ),
+                                          borderSide: BorderSide.none,
+                                        ),
+                                      ),
+                                      onChanged: (raw) {
+                                        _dirtyText = true;
+                                        final v = double.tryParse(raw.trim());
+                                        if (v != null && v >= 30 && v <= 240) {
+                                          practice.setTempo(v);
+                                          widget.onChanged?.call();
+                                        }
+                                      },
+                                      onSubmitted: (_) => _commitTypedTempo(),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                SizedBox(
+                                  height: 38,
+                                  child: OutlinedButton.icon(
+                                    style: OutlinedButton.styleFrom(
+                                      backgroundColor: c.paper,
+                                    ),
+                                    onPressed: () {
+                                      practice.registerTapTempo();
+                                      _syncFromPractice();
+                                      widget.onChanged?.call();
+                                    },
+                                    icon: const Icon(
+                                      Icons.touch_app_outlined,
+                                      size: 16,
+                                    ),
+                                    label: const Text('Настучать (TAP)'),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Slider(
+                              min: 30,
+                              max: 240,
+                              value: practice.tempo.clamp(30, 240),
+                              onChanged: (v) {
+                                practice.setTempo(v);
+                                _syncFromPractice();
+                                widget.onChanged?.call();
+                              },
+                            ),
+                            Row(
+                              children: [
+                                Text(
+                                  'От темпа партии (${practice.score.bpm} BPM):',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: c.muted,
+                                    fontFeatures: tabularFigures,
+                                  ),
+                                ),
+                                const Spacer(),
+                                for (final factor in const [
+                                  0.5,
+                                  0.75,
+                                  1.0,
+                                ]) ...[
+                                  const SizedBox(width: 6),
+                                  _DialogPillButton(
+                                    label: '${(factor * 100).round()}%',
+                                    selected:
+                                        (practice.tempo -
+                                                practice.score.bpm * factor)
+                                            .abs() <
+                                        1.0,
+                                    onTap: () {
+                                      practice.setTempo(
+                                        practice.score.bpm * factor,
+                                      );
+                                      _syncFromPractice();
+                                      widget.onChanged?.call();
+                                    },
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+
+                      // Group 2: Time Signature
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: c.background,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Размер такта',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: c.ink,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                for (var i = 0; i < _meters.length; i++) ...[
+                                  if (i > 0) const SizedBox(width: 6),
+                                  Expanded(
+                                    child: _DialogPillButton(
+                                      label:
+                                          '${_meters[i].$1}/${_meters[i].$2}',
+                                      selected:
+                                          practice.score.beatsPerBar ==
+                                              _meters[i].$1 &&
+                                          practice.score.beatUnit ==
+                                              _meters[i].$2,
+                                      onTap: () {
+                                        practice.setTimeSignature(
+                                          _meters[i].$1,
+                                          _meters[i].$2,
+                                        );
+                                        widget.onChanged?.call();
+                                      },
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+
+                      // Group 3: Metronome & Count-In
+                      Container(
+                        decoration: BoxDecoration(
+                          color: c.background,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Column(
+                          children: [
+                            _DialogSwitchRow(
+                              title: 'Метроном',
+                              subtitle: 'Клик по долям такта',
+                              value: practice.metronome,
+                              onChanged: (value) {
+                                practice.setMetronome(value);
+                                widget.onChanged?.call();
+                              },
+                            ),
+                            Divider(
+                              height: 1,
+                              indent: 14,
+                              endIndent: 14,
+                              color: c.line,
+                            ),
+                            _DialogSwitchRow(
+                              title: 'Отсчёт перед стартом',
+                              subtitle: 'Один такт отсчёта перед началом',
+                              value: practice.countIn,
+                              onChanged: (value) {
+                                practice.setCountIn(value);
+                                widget.onChanged?.call();
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: FilledButton(
                           onPressed: () {
                             _commitTypedTempo();
                             Navigator.pop(context);
                           },
-                          style: IconButton.styleFrom(
-                            backgroundColor: c.surfaceSubtle,
-                            minimumSize: const Size(30, 30),
-                            padding: EdgeInsets.zero,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                          ),
-                          icon: Icon(
-                            Icons.close_rounded,
-                            size: 17,
-                            color: c.ink,
-                          ),
+                          child: const Text('Готово'),
                         ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-
-                    // Group 1: BPM & Tap Tempo
-                    Container(
-                      padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
-                      decoration: BoxDecoration(
-                        color: c.background,
-                        borderRadius: BorderRadius.circular(12),
                       ),
-                      child: Column(
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: SizedBox(
-                                  height: 38,
-                                  child: TextField(
-                                    controller: _bpmInput,
-                                    focusNode: _bpmFocus,
-                                    keyboardType: TextInputType.number,
-                                    inputFormatters: [
-                                      FilteringTextInputFormatter.digitsOnly,
-                                    ],
-                                    style: TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w700,
-                                      color: c.ink,
-                                      fontFeatures: tabularFigures,
-                                    ),
-                                    decoration: InputDecoration(
-                                      suffixText: 'BPM',
-                                      suffixStyle: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w600,
-                                        color: c.muted,
-                                      ),
-                                      filled: true,
-                                      fillColor: c.paper,
-                                      contentPadding:
-                                          const EdgeInsets.symmetric(
-                                            horizontal: 12,
-                                            vertical: 9,
-                                          ),
-                                      border: OutlineInputBorder(
-                                        borderRadius: BorderRadius.circular(9),
-                                        borderSide: BorderSide.none,
-                                      ),
-                                    ),
-                                    onChanged: (_) => _dirtyText = true,
-                                    onSubmitted: (_) => _commitTypedTempo(),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              SizedBox(
-                                height: 38,
-                                child: OutlinedButton.icon(
-                                  style: OutlinedButton.styleFrom(
-                                    backgroundColor: c.paper,
-                                  ),
-                                  onPressed: () {
-                                    practice.registerTapTempo();
-                                    _syncFromPractice();
-                                    widget.onChanged?.call();
-                                  },
-                                  icon: const Icon(
-                                    Icons.touch_app_outlined,
-                                    size: 16,
-                                  ),
-                                  label: const Text('Настучать (TAP)'),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 6),
-                          Slider(
-                            min: 30,
-                            max: 240,
-                            value: practice.tempo.clamp(30, 240),
-                            onChanged: (v) {
-                              practice.setTempo(v);
-                              _syncFromPractice();
-                              widget.onChanged?.call();
-                            },
-                          ),
-                          Row(
-                            children: [
-                              Text(
-                                'От темпа партии (${practice.score.bpm} BPM):',
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  color: c.muted,
-                                  fontFeatures: tabularFigures,
-                                ),
-                              ),
-                              const Spacer(),
-                              for (final factor in const [0.5, 0.75, 1.0]) ...[
-                                const SizedBox(width: 6),
-                                _DialogPillButton(
-                                  label: '${(factor * 100).round()}%',
-                                  selected:
-                                      (practice.tempo -
-                                              practice.score.bpm * factor)
-                                          .abs() <
-                                      1.0,
-                                  onTap: () {
-                                    practice.setTempo(
-                                      practice.score.bpm * factor,
-                                    );
-                                    _syncFromPractice();
-                                    widget.onChanged?.call();
-                                  },
-                                ),
-                              ],
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-
-                    // Group 2: Time Signature
-                    Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: c.background,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Размер такта',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                              color: c.ink,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Row(
-                            children: [
-                              for (var i = 0; i < _meters.length; i++) ...[
-                                if (i > 0) const SizedBox(width: 6),
-                                Expanded(
-                                  child: _DialogPillButton(
-                                    label:
-                                        '${_meters[i].$1}/${_meters[i].$2}',
-                                    selected:
-                                        practice.score.beatsPerBar ==
-                                            _meters[i].$1 &&
-                                        practice.score.beatUnit ==
-                                            _meters[i].$2,
-                                    onTap: () {
-                                      practice.setTimeSignature(
-                                        _meters[i].$1,
-                                        _meters[i].$2,
-                                      );
-                                      widget.onChanged?.call();
-                                    },
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-
-                    // Group 3: Metronome & Count-In
-                    Container(
-                      decoration: BoxDecoration(
-                        color: c.background,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Column(
-                        children: [
-                          _DialogSwitchRow(
-                            title: 'Метроном',
-                            subtitle: 'Клик по долям такта',
-                            value: practice.metronome,
-                            onChanged: (value) {
-                              practice.setMetronome(value);
-                              widget.onChanged?.call();
-                            },
-                          ),
-                          Divider(
-                            height: 1,
-                            indent: 14,
-                            endIndent: 14,
-                            color: c.line,
-                          ),
-                          _DialogSwitchRow(
-                            title: 'Отсчёт перед стартом',
-                            subtitle: 'Один такт отсчёта перед началом',
-                            value: practice.countIn,
-                            onChanged: (value) {
-                              practice.setCountIn(value);
-                              widget.onChanged?.call();
-                            },
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: FilledButton(
-                        onPressed: () {
-                          _commitTypedTempo();
-                          Navigator.pop(context);
-                        },
-                        child: const Text('Готово'),
-                      ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -749,11 +768,7 @@ class _LoopDialogState extends State<_LoopDialog> {
                           ? null
                           : () {
                               if (_enabled) {
-                                practice.setLoop(
-                                  true,
-                                  start: first,
-                                  end: last,
-                                );
+                                practice.setLoop(true, start: first, end: last);
                                 practice.configureSpeedTrainer(
                                   enabled: _trainer,
                                   startTempo: _startTempo,

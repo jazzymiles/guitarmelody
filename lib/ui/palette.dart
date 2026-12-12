@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 const defaultStudioAccent = Color(0xff3479d1);
@@ -99,6 +101,10 @@ class StudioColors {
   Color get muted => dark ? const Color(0xff949db0) : const Color(0xff575f6d);
   Color get line => dark ? const Color(0xff232834) : const Color(0xffe6e9ef);
 
+  /// High-legibility musical staff, barline, and fretboard grid color (>= 3:1 contrast).
+  Color get staffLine =>
+      dark ? const Color(0xff5f6b86) : const Color(0xff848ea1);
+
   /// Clean low-opacity selection tint over pure paper.
   Color get tint => Color.alphaBlend(
     _themePrimary.withValues(alpha: dark ? 0.17 : 0.09),
@@ -110,7 +116,22 @@ class StudioColors {
 
   Color get green => success;
 
-  Color accentText(Color accent) => readableTextColor(accent, paper);
+  Color accentTextOn(Color accent, Color surface) =>
+      readableTextColor(accent, surface);
+
+  /// Readable accent foreground guaranteed >= 4.5:1 across paper, tint, and subtle surfaces.
+  Color accentText(Color accent) {
+    final surfaces = [paper, tint, surfaceSubtle, fretboardSurface];
+    double minContrast(Color fg) =>
+        surfaces.map((s) => contrastRatio(fg, s)).reduce(math.min);
+    if (minContrast(accent) >= 4.5) return accent;
+    final target = readableForeground(tint);
+    for (var step = 1; step <= 24; step++) {
+      final candidate = Color.lerp(accent, target, step / 24)!;
+      if (minContrast(candidate) >= 4.5) return candidate;
+    }
+    return target;
+  }
 }
 
 ThemeData studioTheme(

@@ -3,8 +3,10 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:guitarmelody/models/chord_catalog.dart';
 import 'package:guitarmelody/models/chord_diagram.dart';
 import 'package:guitarmelody/models/tab_score.dart';
+import 'package:guitarmelody/services/fretboard_mapper.dart';
 import 'package:guitarmelody/services/tab_importer.dart';
 
 void main() {
@@ -64,6 +66,28 @@ E|-----------|
     expect(score.events.last.notes.single.string, 1);
     expect(score.events.last.notes.single.fret, 0);
   });
+  test(
+    'MusicXML rejects invalid octaves and folds transposed notes by pitch class',
+    () {
+      final malformed = xmlFixture.replaceFirst(
+        '<octave>4</octave>',
+        '<octave>1000000</octave>',
+      );
+      expect(
+        () => importer.parseMusicXml(malformed),
+        throwsA(isA<TabImportException>()),
+      );
+
+      for (final (shift, expected) in [(1000000, 88), (-1000000, 40)]) {
+        final transposed = xmlFixture.replaceFirst(
+          '</attributes>',
+          '<transpose><octave-change>$shift</octave-change></transpose></attributes>',
+        );
+        final score = importer.parseMusicXml(transposed);
+        expect(score.events.last.notes.single.midi, expected);
+      }
+    },
+  );
   test('MXL honors container rootfile and reads UTF16 XML', () async {
     final xmlBytes = <int>[
       255,
@@ -574,6 +598,318 @@ E | "Am"EAA ABd | [1 "G"BGG G2E :| [2 "Am"BAA A2z |]
       );
       expect(score.events.first.notes.single.string, inInclusiveRange(1, 6));
       expect(score.events.first.notes.single.fret, inInclusiveRange(0, 24));
+    },
+  );
+
+  test(
+    'MIDI rejects 0x0FFFFFFF delta-time timeline bombs before allocating measures (C01)',
+    () async {
+      final track = <int>[
+        0x00, 0x90, 64, 96, // Note On E4 at tick 0
+        0x78, 0x80, 64, 0, // Note Off at tick 120
+        0xFF, 0xFF, 0xFF, 0x7F, 0x90, 67, 96, // Delta = 268,435,455 ticks!
+        0x78, 0x80, 67, 0,
+        0x00, 0xFF, 0x2F, 0x00,
+      ];
+      List<int> u32(int v) => [
+        (v >> 24) & 0xFF,
+        (v >> 16) & 0xFF,
+        (v >> 8) & 0xFF,
+        v & 0xFF,
+      ];
+      final bomb = Uint8List.fromList([
+        ...ascii.encode('MThd'),
+        ...u32(6),
+        0x00, 0x00,
+        0x00, 0x01,
+        0x00, 0x01, // 1 tick per quarter => >67 million measures!
+        ...ascii.encode('MTrk'),
+        ...u32(track.length),
+        ...track,
+      ]);
+      await expectLater(
+        importer.parse(bomb, filename: 'bomb.mid'),
+        throwsA(isA<TabImportException>()),
+      );
+    },
+  );
+
+  test(
+    'MIDI uses 120 BPM SMF default, warns on tempo changes, and computes exact SMPTE real-time beats (C08, C09)',
+    () async {
+      List<int> u32(int v) => [
+        (v >> 24) & 0xFF,
+        (v >> 16) & 0xFF,
+        (v >> 8) & 0xFF,
+        v & 0xFF,
+      ];
+
+      // 1. No SetTempo => SMF standard 120 BPM.
+      final noTempoTrack = <int>[
+        0x00, 0x90, 64, 90,
+        0x83, 0x60, 0x80, 64, 0, // 480 ticks
+        0x00, 0xFF, 0x2F, 0x00,
+      ];
+      final noTempoSmf = Uint8List.fromList([
+        ...ascii.encode('MThd'),
+        ...u32(6),
+        0x00, 0x00,
+        0x00, 0x01,
+        0x01, 0xE0, // 480 TPQ
+        ...ascii.encode('MTrk'),
+        ...u32(noTempoTrack.length),
+        ...noTempoTrack,
+      ]);
+      final defaultTempoScore = await importer.parse(
+        noTempoSmf,
+        filename: 'default_tempo.mid',
+      );
+      expect(defaultTempoScore.bpm, 120);
+
+      // 2. SMPTE -25 fps * 40 ticks/frame = 1000 ticks/sec.
+      // With SetTempo = 1,000,000 us (60 BPM => 1 beat = 1.0 sec) followed by a second SetTempo,
+      // 480 ticks = 0.48 sec = 0.48 beats at 60 BPM (NOT 480/500 = 0.96!).
+      final smpteTrack = <int>[
+        0x00, 0xFF, 0x51, 0x03, 0x0F, 0x42, 0x40, // 60 BPM (1,000,000 us)
+        0x00, 0x90, 64, 90,
+        0x83, 0x60, 0x80, 64, 0, // 480 SMPTE ticks = 0.48 s
+        0x00, 0xFF, 0x51, 0x03, 0x07, 0xA1, 0x20, // Second tempo: 120 BPM
+        0x00, 0x90, 67, 90,
+        0x83, 0x60, 0x80, 67, 0,
+        0x00, 0xFF, 0x2F, 0x00,
+      ];
+      final smpteSmf = Uint8List.fromList([
+        ...ascii.encode('MThd'),
+        ...u32(6),
+        0x00, 0x00,
+        0x00, 0x01,
+        0xE7, 0x28, // -25 fps, 40 subframes
+        ...ascii.encode('MTrk'),
+        ...u32(smpteTrack.length),
+        ...smpteTrack,
+      ]);
+      final smpteScore = await importer.parse(
+        smpteSmf,
+        filename: 'smpte_exact.mid',
+      );
+      expect(smpteScore.bpm, 60);
+      expect(smpteScore.events.first.duration, closeTo(0.48, 0.005));
+      expect(smpteScore.events[1].beat, closeTo(0.48, 0.005));
+      expect(smpteScore.warnings.any((w) => w.contains('смены темпа')), isTrue);
+    },
+  );
+
+  test(
+    'ABC supports chord multipliers, broken rhythms, triplets, grace notes, inline fields, and ties (C02)',
+    () async {
+      const abc = '''
+X:1
+T:Sequential Syntax Check
+M:4/4
+L:1/4
+K:C
+[CEG]2 {g}A>B | (3cde C-C | F [K:G] F2 z |]
+''';
+      final score = await importer.parse(
+        Uint8List.fromList(utf8.encode(abc)),
+        filename: 'syntax.abc',
+      );
+      // Measure 1: [CEG]2 (beat 0, dur 2.0), {g} skipped, A> (beat 2.0, dur 1.5), B (beat 3.5, dur 0.5)
+      expect(score.events[0].beat, closeTo(0.0, 1e-4));
+      expect(score.events[0].duration, closeTo(2.0, 1e-4));
+      expect(score.events[0].notes.length, 3);
+
+      expect(score.events[1].beat, closeTo(2.0, 1e-4));
+      expect(score.events[1].duration, closeTo(1.5, 1e-4));
+      expect(score.events[1].notes.single.midi, 69); // A4
+
+      expect(score.events[2].beat, closeTo(3.5, 1e-4));
+      expect(score.events[2].duration, closeTo(0.5, 1e-4));
+      expect(score.events[2].notes.single.midi, 71); // B4
+
+      // Measure 2: (3cde => 3 notes occupying 2.0 beats total (beats 4.0, 4.6667, 5.3333),
+      // followed by tied C-C merged into a single 2.0-beat attack at beat 6.0!
+      expect(score.events[3].beat, closeTo(4.0, 1e-4));
+      expect(score.events[4].beat, closeTo(4.6667, 1e-3));
+      expect(score.events[5].beat, closeTo(5.3333, 1e-3));
+      expect(score.events[6].beat, closeTo(6.0, 1e-3));
+      expect(score.events[6].duration, closeTo(2.0, 1e-3));
+      expect(score.events[6].notes.single.midi, 60); // C4 tied
+
+      // Measure 3: F natural in C major (MIDI 65) at beat 8.0, then inline [K:G] turns F into F# (MIDI 66)
+      // at beat 9.0 without inserting any spurious G note!
+      expect(score.events, hasLength(9));
+      expect(score.events[7].beat, closeTo(8.0, 1e-3));
+      expect(score.events[7].notes.single.midi, 65); // F4
+      expect(score.events[8].beat, closeTo(9.0, 1e-3));
+      expect(score.events[8].notes.single.midi, 66); // F#4
+      expect(score.warnings.any((w) => w.contains('Форшлаги')), isTrue);
+    },
+  );
+
+  test('ABC applies key and length changes only to following notes', () async {
+    const abc = '''
+X:1
+M:4/4
+Q:1/4=90
+L:1/4
+K:C
+F |
+K:G
+L:1/8
+M:3/4
+Q:1/4=120
+F G |
+''';
+    final score = await importer.parse(
+      utf8.encode(abc),
+      filename: 'changes.abc',
+    );
+    expect(score.events.map((e) => e.notes.single.midi), [65, 66, 67]);
+    expect(score.events.map((e) => e.beat), [0, 1, 1.5]);
+    expect(score.events.map((e) => e.duration), [1, .5, .5]);
+    expect(score.bpm, 90);
+    expect(score.beatsPerBar, 4);
+    expect(score.warnings.any((w) => w.contains('начальный темп')), isTrue);
+    expect(score.warnings.any((w) => w.contains('начальный размер')), isTrue);
+  });
+
+  test(
+    'ABC broken rhythm modifies the preceding rest or tied segment only',
+    () async {
+      const abc = '''
+X:1
+L:1/4
+K:C
+z>C D z>E | F-F>G |
+''';
+      final score = await importer.parse(
+        utf8.encode(abc),
+        filename: 'rests.abc',
+      );
+      expect(score.events.map((e) => e.beat), [1.5, 2, 4.5, 5, 7.5]);
+      expect(score.events.map((e) => e.duration), [.5, 1, .5, 2.5, .5]);
+    },
+  );
+
+  test('the event limit counts complete chords and rejects a later attack', () {
+    const chord = [
+      RawTimedNote(beat: 0, duration: 1, midi: 60),
+      RawTimedNote(beat: 0, duration: 1, midi: 64),
+      RawTimedNote(beat: 0, duration: 1, midi: 67),
+    ];
+    List<TabEvent> map(List<RawTimedNote> notes) =>
+        FretboardMapper.mapNotesToTab(
+          notes,
+          beatsPerBar: 4,
+          beatUnit: 4,
+          maxEvents: 1,
+        ).events;
+    expect(map(chord).single.notes.map((n) => n.midi).toSet(), {60, 64, 67});
+    expect(
+      () => map([...chord, const RawTimedNote(beat: 1, duration: 1, midi: 69)]),
+      throwsA(isA<FormatException>()),
+    );
+  });
+
+  test(
+    'FretboardMapper preserves all 5 voices in wide voicings and MusicXML prevents string-6 collisions (C06, C07)',
+    () {
+      // C06: 5-voice chord [45, 50, 62, 74, 76] must retain all 5 voices on 5 distinct strings.
+      final mapped = FretboardMapper.mapNotesToTab(
+        const [
+          RawTimedNote(beat: 0, duration: 1, midi: 45),
+          RawTimedNote(beat: 0, duration: 1, midi: 50),
+          RawTimedNote(beat: 0, duration: 1, midi: 62),
+          RawTimedNote(beat: 0, duration: 1, midi: 74),
+          RawTimedNote(beat: 0, duration: 1, midi: 76),
+        ],
+        beatsPerBar: 4,
+        beatUnit: 4,
+      );
+      final notes = mapped.events.single.notes;
+      expect(notes, hasLength(5));
+      expect(notes.map((n) => n.midi).toSet(), {45, 50, 62, 74, 76});
+      expect(notes.map((n) => n.string).toSet(), hasLength(5));
+
+      // C07: MusicXML simultaneous E2 (40) and F2 (41) without <technical> can only fit one note on string 6;
+      // it must never emit two notes assigned to the same string!
+      const lowDyadXml = '''<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Guitar</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>1</divisions></attributes>
+      <note><pitch><step>E</step><octave>2</octave></pitch><duration>4</duration></note>
+      <note><chord/><pitch><step>F</step><octave>2</octave></pitch><duration>4</duration></note>
+    </measure>
+  </part>
+</score-partwise>''';
+      final xmlScore = importer.parseMusicXml(lowDyadXml);
+      final chordNotes = xmlScore.events.single.notes;
+      expect(chordNotes.map((n) => n.string).toSet().length, chordNotes.length);
+    },
+  );
+
+  test(
+    'ChordCatalog voicings satisfy strict harmonic interval invariants including Dadd9 (C13)',
+    () {
+      const allowedBySuffix = <String, Set<int>>{
+        '': {0, 4, 7},
+        'm': {0, 3, 7},
+        '7': {0, 4, 7, 10},
+        'm7': {0, 3, 7, 10},
+        'maj7': {0, 4, 7, 11},
+        'sus2': {0, 2, 7},
+        'sus4': {0, 5, 7},
+        'add9': {0, 2, 4, 7},
+        '5': {0, 7},
+        '6': {0, 4, 7, 9},
+        'm6': {0, 3, 7, 9},
+        '9': {0, 2, 4, 7, 10},
+        'dim': {0, 3, 6},
+      };
+      const requiredBySuffix = <String, Set<int>>{
+        '': {0, 4},
+        'm': {0, 3},
+        '7': {0, 4, 10},
+        'm7': {0, 3, 10},
+        'maj7': {0, 4, 11},
+        'sus2': {0, 2, 7},
+        'sus4': {0, 5, 7},
+        'add9': {0, 2, 4},
+        '5': {0, 7},
+        '6': {0, 4, 9},
+        'm6': {0, 3, 9},
+        '9': {0, 2, 4, 10},
+        'dim': {0, 3, 6},
+      };
+
+      final dAdd9 = ChordCatalog.all.singleWhere((e) => e.name == 'Dadd9');
+      expect(dAdd9.variants, isNotEmpty);
+
+      for (final entry in ChordCatalog.all) {
+        final allowed = allowedBySuffix[entry.suffix]!;
+        final required = requiredBySuffix[entry.suffix]!;
+        for (final variant in entry.variants) {
+          final intervals = {
+            for (final midi in variant.midiNotes)
+              ((midi - entry.rootPitchClass) % 12 + 12) % 12,
+          };
+          expect(
+            allowed.containsAll(intervals),
+            isTrue,
+            reason:
+                '${entry.name} (${variant.variantLabel}) has invalid intervals $intervals',
+          );
+          expect(
+            intervals.containsAll(required),
+            isTrue,
+            reason:
+                '${entry.name} (${variant.variantLabel}) missing required intervals $required in $intervals',
+          );
+        }
+      }
     },
   );
 }

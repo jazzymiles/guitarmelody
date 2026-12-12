@@ -33,9 +33,11 @@ class LibraryPanel extends StatefulWidget {
 
 class _LibraryPanelState extends State<LibraryPanel> {
   final _search = TextEditingController();
+  final _scrollController = ScrollController();
 
   @override
   void dispose() {
+    _scrollController.dispose();
     _search.dispose();
     super.dispose();
   }
@@ -155,11 +157,20 @@ class _LibraryPanelState extends State<LibraryPanel> {
                       ),
                     ),
                   )
-                : ListView.builder(
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    itemCount: scores.length,
-                    itemBuilder: (context, index) =>
-                        _scoreRow(context, scores[index], primary),
+                : Scrollbar(
+                    controller: _scrollController,
+                    thumbVisibility: true,
+                    trackVisibility: true,
+                    interactive: true,
+                    thickness: 9,
+                    radius: const Radius.circular(5),
+                    child: ListView.builder(
+                      controller: _scrollController,
+                      padding: const EdgeInsets.fromLTRB(10, 0, 14, 0),
+                      itemCount: scores.length,
+                      itemBuilder: (context, index) =>
+                          _scoreRow(context, scores[index], primary),
+                    ),
                   ),
           ),
           Container(

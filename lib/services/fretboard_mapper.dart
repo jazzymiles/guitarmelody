@@ -21,6 +21,17 @@ class RawTimedNote {
 
 /// Maps abstract MIDI pitches onto ergonomic 6-string guitar positions.
 class FretboardMapper {
+  static const int maxTimelineMeasures = 50000;
+  static const double maxTimelineBeats = 200000.0;
+
+  /// Shift by whole octaves into a range at least one octave wide.
+  /// Runtime is independent of the octave or transposition in the source.
+  static int fitPitchToRange(int midi, int lowest, int highest) {
+    if (midi < lowest) return lowest + (midi % 12 - lowest % 12) % 12;
+    if (midi > highest) return highest - (highest % 12 - midi % 12) % 12;
+    return midi;
+  }
+
   static ({List<TabEvent> events, List<String> warnings}) mapNotesToTab(
     List<RawTimedNote> rawNotes, {
     required int beatsPerBar,
@@ -33,16 +44,22 @@ class FretboardMapper {
       return (events: const <TabEvent>[], warnings: warnings);
     }
 
-    // Fit median pitch into playable guitar range (E2=40 .. C6=84).
+    for (final n in rawNotes) {
+      if (!n.beat.isFinite ||
+          n.beat < 0 ||
+          n.beat > maxTimelineBeats ||
+          !n.duration.isFinite ||
+          n.duration <= 0) {
+        throw const FormatException(
+          'Повреждена временная шкала файла (превышен лимит длительности).',
+        );
+      }
+    }
+
+    // Keep the median near the comfortable center of the fretboard.
     final sortedPitches = rawNotes.map((n) => n.midi).toList()..sort();
     final median = sortedPitches[sortedPitches.length ~/ 2];
-    var octaveShift = 0;
-    while (median + octaveShift < 45) {
-      octaveShift += 12;
-    }
-    while (median + octaveShift > 78) {
-      octaveShift -= 12;
-    }
+    final octaveShift = fitPitchToRange(median, 45, 78) - median;
     if (octaveShift != 0) {
       final octaves = (octaveShift / 12).round();
       warnings.add(
@@ -57,16 +74,21 @@ class FretboardMapper {
     for (final note in sorted) {
       if (groups.isEmpty ||
           (note.beat - groups.last.first.beat).abs() > 0.035) {
+        if (groups.length >= maxEvents) {
+          throw FormatException(
+            'Слишком длинная партия: максимум $maxEvents событий.',
+          );
+        }
         groups.add([note]);
       } else {
         groups.last.add(note);
       }
-      if (groups.length >= maxEvents) break;
     }
 
     final measureBeats = beatsPerBar * (4.0 / (beatUnit > 0 ? beatUnit : 4));
     var handFret = 2.0;
     var clampedOutOfRange = false;
+    var droppedChordVoice = false;
     final events = <TabEvent>[];
 
     for (final group in groups) {
@@ -77,25 +99,25 @@ class FretboardMapper {
           .clamp(0.0625, 16.0);
       final measure =
           group.first.measure ?? ((beat / measureBeats + 1e-6).floor() + 1);
+      if (measure < 1 || measure > maxTimelineMeasures) {
+        throw const FormatException(
+          'Слишком большое число тактов в файле (максимум 50 000).',
+        );
+      }
 
       // Deduplicate MIDI pitches and sort low -> high (up to 6 strings).
       final uniqueMidis = <int>{};
       String? explicitChord;
       for (final item in group) {
         explicitChord ??= item.chordName;
-        var pitch = item.midi + octaveShift;
-        while (pitch < tuning.last) {
-          pitch += 12;
-          clampedOutOfRange = true;
-        }
-        while (pitch > tuning.first + 24) {
-          pitch -= 12;
-          clampedOutOfRange = true;
-        }
+        final shifted = item.midi + octaveShift;
+        final pitch = fitPitchToRange(shifted, tuning.last, tuning.first + 24);
+        if (pitch != shifted) clampedOutOfRange = true;
         uniqueMidis.add(pitch);
       }
       var targetMidis = uniqueMidis.toList()..sort();
       if (targetMidis.length > 6) {
+        droppedChordVoice = true;
         // Keep bass root + top 5 voices so harmony & melody both survive.
         targetMidis = [
           targetMidis.first,
@@ -103,8 +125,11 @@ class FretboardMapper {
         ];
       }
 
-      final assigned = _assignChordFingering(targetMidis, tuning, handFret);
+      final assigned = assignChordFingering(targetMidis, tuning, handFret);
       if (assigned.isEmpty) continue;
+      if (assigned.length < targetMidis.length) {
+        droppedChordVoice = true;
+      }
 
       final fretted = assigned
           .where((n) => n.fret > 0)
@@ -131,6 +156,11 @@ class FretboardMapper {
         'Отдельные крайние ноты приведены к диапазону шестиструнного грифа.',
       );
     }
+    if (droppedChordVoice) {
+      warnings.add(
+        'В плотных аккордах часть голосов упрощена под физическую аппликатуру шести струн.',
+      );
+    }
     warnings.add('Аппликатура на грифе подобрана автоматически из высот нот.');
 
     final enriched = ChordAnalyzer.enrichEvents(
@@ -141,11 +171,15 @@ class FretboardMapper {
     return (events: enriched, warnings: warnings);
   }
 
-  static List<TabNote> _assignChordFingering(
+  /// Assigns a sorted list of simultaneous MIDI pitches to distinct strings (1..6),
+  /// strictly maximizing the number of placed voices first and minimizing hand cost second.
+  static List<TabNote> assignChordFingering(
     List<int> sortedMidis,
     List<int> tuning,
-    double handFret,
-  ) {
+    double handFret, {
+    int maxFret = 24,
+    int maxSpan = 5,
+  }) {
     var bestNotes = <TabNote>[];
     var bestCost = double.infinity;
 
@@ -157,7 +191,12 @@ class FretboardMapper {
       int maxPosFret,
       double costSoFar,
     ) {
-      if (costSoFar >= bestCost) return;
+      final maxAchievable = current.length + (sortedMidis.length - idx);
+      // Lexicographic pruning: NEVER prune a branch that can place MORE voices
+      // than bestNotes, even if its ergonomic cost is higher!
+      if (maxAchievable < bestNotes.length) return;
+      if (maxAchievable == bestNotes.length && costSoFar >= bestCost) return;
+
       if (idx >= sortedMidis.length) {
         if (current.length > bestNotes.length ||
             (current.length == bestNotes.length && costSoFar < bestCost)) {
@@ -168,19 +207,17 @@ class FretboardMapper {
       }
 
       final midi = sortedMidis[idx];
-      var placedAny = false;
       // Iterate strings from 6 (index 5) to 1 (index 0)
       for (var sIdx = 5; sIdx >= 0; sIdx--) {
         if ((usedMask & (1 << sIdx)) != 0) continue;
         final fret = midi - tuning[sIdx];
-        if (fret < 0 || fret > 24) continue;
+        if (fret < 0 || fret > maxFret) continue;
 
         final nextMin = fret > 0 ? math.min(minPosFret, fret) : minPosFret;
         final nextMax = fret > 0 ? math.max(maxPosFret, fret) : maxPosFret;
         final span = nextMax >= nextMin ? (nextMax - nextMin) : 0;
-        if (span > 5) continue;
+        if (span > maxSpan) continue;
 
-        placedAny = true;
         final moveCost = fret == 0 ? 0.35 : (fret - handFret).abs() * 1.15;
         final highFretCost = fret * 0.22;
         final spanCost = span * 0.9;
@@ -196,8 +233,8 @@ class FretboardMapper {
         current.removeLast();
       }
 
-      // If a dense piano chord has one unplayable inner voice, allow skipping it.
-      if (!placedAny && sortedMidis.length > 1) {
+      // Allow skipping an unplayable voice only when no full voicing can beat bestNotes.
+      if (sortedMidis.length > 1) {
         search(
           idx + 1,
           usedMask,

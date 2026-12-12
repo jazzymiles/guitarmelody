@@ -22,6 +22,28 @@ class TunerView extends StatelessWidget {
   final Color accent;
   final ValueChanged<SettingsSection> onOpenSettings;
 
+  static String _formatCents(int value) {
+    final abs = value.abs();
+    final mod100 = abs % 100;
+    final mod10 = abs % 10;
+    final String noun;
+    if (mod100 >= 11 && mod100 <= 14) {
+      noun = 'центов';
+    } else if (mod10 == 1) {
+      noun = 'цент';
+    } else if (mod10 >= 2 && mod10 <= 4) {
+      noun = 'цента';
+    } else {
+      noun = 'центов';
+    }
+    final prefix = value > 0
+        ? '+'
+        : value < 0
+        ? '−'
+        : '';
+    return '$prefix$abs $noun';
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -133,31 +155,34 @@ class TunerView extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: inTune
-                            ? c.success.withValues(alpha: 0.12)
-                            : c.surfaceSubtle,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Text(
-                        !audio.isRunning
-                            ? 'Включите аудиовход'
-                            : !valid
-                            ? 'Сыграйте открытую струну'
-                            : inTune
-                            ? 'Струна настроена'
-                            : cents < 0
-                            ? 'Ниже эталона — чуть подтяните'
-                            : 'Выше эталона — чуть ослабьте',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: inTune ? c.success : c.muted,
+                    Semantics(
+                      liveRegion: true,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: inTune
+                              ? c.success.withValues(alpha: 0.12)
+                              : c.surfaceSubtle,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          !audio.isRunning
+                              ? 'Включите аудиовход'
+                              : !valid
+                              ? 'Сыграйте открытую струну'
+                              : inTune
+                              ? 'Струна настроена'
+                              : cents < 0
+                              ? 'Ниже эталона — чуть подтяните'
+                              : 'Выше эталона — чуть ослабьте',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: inTune ? c.success : c.muted,
+                          ),
                         ),
                       ),
                     ),
@@ -254,7 +279,7 @@ class TunerView extends StatelessWidget {
                                     ),
                                     Text(
                                       valid
-                                          ? '${cents >= 0 ? '+' : ''}${cents.round()} центов'
+                                          ? _formatCents(cents.round())
                                           : '0 центов',
                                       style: TextStyle(
                                         fontSize: 11.5,

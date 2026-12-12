@@ -92,23 +92,25 @@ class ScorePracticeSettings {
     if (speedTrainerStep != 5) 'speedTrainerStep': speedTrainerStep,
   };
 
-  factory ScorePracticeSettings.fromJson(Map<dynamic, dynamic> raw) =>
-      ScorePracticeSettings(
-        tempo: (raw['tempo'] as num?)?.toDouble(),
-        beatsPerBar: (raw['beatsPerBar'] as num?)?.toInt(),
-        beatUnit: (raw['beatUnit'] as num?)?.toInt(),
-        loop: raw['loop'] == true,
-        loopStart: (raw['loopStart'] as num?)?.toInt() ?? 0,
-        loopEnd: (raw['loopEnd'] as num?)?.toInt(),
-        trackIndex: (raw['trackIndex'] as num?)?.toInt() ?? 0,
-        speedTrainer: raw['speedTrainer'] == true,
-        speedTrainerStartTempo: (raw['speedTrainerStartTempo'] as num?)
-            ?.toDouble(),
-        speedTrainerTargetTempo: (raw['speedTrainerTargetTempo'] as num?)
-            ?.toDouble(),
-        speedTrainerStep: ((raw['speedTrainerStep'] as num?)?.toInt() ?? 5)
-            .clamp(1, 30),
-      );
+  factory ScorePracticeSettings.fromJson(Map<dynamic, dynamic> raw) {
+    double? numVal(Object? v) =>
+        v is num && v.toDouble().isFinite ? v.toDouble() : null;
+    int? intVal(Object? v) =>
+        v is num && v.toDouble().isFinite ? v.toInt() : null;
+    return ScorePracticeSettings(
+      tempo: numVal(raw['tempo']),
+      beatsPerBar: intVal(raw['beatsPerBar']),
+      beatUnit: intVal(raw['beatUnit']),
+      loop: raw['loop'] == true,
+      loopStart: intVal(raw['loopStart']) ?? 0,
+      loopEnd: intVal(raw['loopEnd']),
+      trackIndex: intVal(raw['trackIndex']) ?? 0,
+      speedTrainer: raw['speedTrainer'] == true,
+      speedTrainerStartTempo: numVal(raw['speedTrainerStartTempo']),
+      speedTrainerTargetTempo: numVal(raw['speedTrainerTargetTempo']),
+      speedTrainerStep: (intVal(raw['speedTrainerStep']) ?? 5).clamp(1, 30),
+    );
+  }
 
   @override
   bool operator ==(Object other) =>

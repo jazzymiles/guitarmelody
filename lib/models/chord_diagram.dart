@@ -86,6 +86,39 @@ class ChordVoicing {
     return result;
   }
 
+  /// Full Russian screen-reader description of the 6-string fingering, base fret, and barre.
+  String describeAccessibility() {
+    final resolvedTuning = tuning.length == 6 ? tuning : standardGuitarTuning;
+    final parts = <String>['Аппликатура аккорда $name'];
+    if (variantLabel != null && variantLabel!.isNotEmpty) {
+      parts.add(variantLabel!);
+    }
+    if (baseFret > 1) {
+      parts.add('позиция с $baseFret-го лада');
+    }
+    final barre = barreSpan;
+    if (barre != null) {
+      final fromStr = 6 - barre.startString;
+      final toStr = 6 - barre.endString;
+      parts.add('баррэ на ${barre.fret}-м ладу со струны $fromStr до $toStr');
+    }
+    final stringDescs = <String>[];
+    for (var i = 0; i < 6 && i < frets.length; i++) {
+      final guitarString = 6 - i;
+      final fret = frets[i];
+      if (fret < 0) {
+        stringDescs.add('$guitarString-я струна заглушена');
+      } else if (fret == 0) {
+        final note = midiNoteName(resolvedTuning[guitarString - 1]);
+        stringDescs.add('$guitarString-я открытая ($note)');
+      } else {
+        final note = midiNoteName(resolvedTuning[guitarString - 1] + fret);
+        stringDescs.add('$guitarString-я лад $fret ($note)');
+      }
+    }
+    return '${parts.join(', ')}. ${stringDescs.join('; ')}.';
+  }
+
   /// 1-based index into [eventIndices] if [currentEventIndex] sits on this chord.
   int? activeOccurrenceNumber(int currentEventIndex) {
     final pos = eventIndices.indexOf(currentEventIndex);
@@ -117,7 +150,8 @@ class ChordVoicing {
       frets: frets,
       midiNotes: midiNotes,
       tuning: tuning,
-      occurrences: eventIndex != null && nextIndices.length == eventIndices.length
+      occurrences:
+          eventIndex != null && nextIndices.length == eventIndices.length
           ? occurrences
           : occurrences + 1,
       eventIndices: nextIndices,
@@ -265,7 +299,9 @@ class ChordAnalyzer {
       }
 
       var stroke = e.stroke;
+      var suggested = e.suggestedStroke;
       if (stroke == StrokeKind.none && e.notes.isNotEmpty) {
+        suggested = true;
         final beatUnits = e.beat / beatScale;
         final frac = (beatUnits - beatUnits.roundToDouble()).abs();
         final onMainPulse = frac < 0.12;
@@ -294,7 +330,13 @@ class ChordAnalyzer {
         }
       }
 
-      result.add(e.copyWith(stroke: stroke, chordName: chord));
+      result.add(
+        e.copyWith(
+          stroke: stroke,
+          suggestedStroke: suggested,
+          chordName: chord,
+        ),
+      );
     }
     return result;
   }

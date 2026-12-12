@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../models/tab_score.dart';
 import '../services/audio_input.dart';
@@ -49,12 +50,18 @@ class StudioHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = StudioColors(context);
     final width = MediaQuery.sizeOf(context).width;
-    final wide = width >= 1120;
-    final medium = width >= 940;
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final effectiveWidth = width / (textScale > 1.05 ? textScale : 1.0);
+    final wide = effectiveWidth >= 1120;
+    final medium = effectiveWidth >= 940;
+    final tightScaled = textScale >= 1.45 && width < 1080;
 
     return Container(
-      height: 52,
-      padding: EdgeInsets.symmetric(horizontal: compactLayout ? 14 : 18),
+      constraints: const BoxConstraints(minHeight: 52),
+      padding: EdgeInsets.symmetric(
+        horizontal: compactLayout ? 12 : 18,
+        vertical: 6,
+      ),
       decoration: BoxDecoration(
         color: c.paper,
         border: Border(bottom: BorderSide(color: c.line)),
@@ -77,33 +84,37 @@ class StudioHeader extends StatelessWidget {
           ),
           if (!tunerActive) ...[
             const SizedBox(width: 6),
-            IconButton(
-              tooltip: compactLayout
-                  ? 'Библиотека'
-                  : sidebarVisible
-                  ? 'Скрыть библиотеку'
-                  : 'Библиотека',
-              onPressed: onToggleSidebar,
-              style: IconButton.styleFrom(
-                backgroundColor: !compactLayout && sidebarVisible
-                    ? c.tint
-                    : c.surfaceSubtle,
-                minimumSize: const Size(34, 34),
-                padding: EdgeInsets.zero,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(9),
+            Semantics(
+              button: true,
+              toggled: !compactLayout && sidebarVisible,
+              child: IconButton(
+                tooltip: compactLayout
+                    ? 'Библиотека'
+                    : sidebarVisible
+                    ? 'Скрыть библиотеку'
+                    : 'Библиотека',
+                onPressed: onToggleSidebar,
+                style: IconButton.styleFrom(
+                  backgroundColor: !compactLayout && sidebarVisible
+                      ? c.tint
+                      : c.surfaceSubtle,
+                  minimumSize: const Size(34, 34),
+                  padding: EdgeInsets.zero,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(9),
+                  ),
                 ),
-              ),
-              icon: Icon(
-                Icons.view_sidebar_outlined,
-                size: 18,
-                color: !compactLayout && sidebarVisible
-                    ? c.accentText(accent)
-                    : c.ink,
+                icon: Icon(
+                  Icons.view_sidebar_outlined,
+                  size: 18,
+                  color: !compactLayout && sidebarVisible
+                      ? c.accentText(accent)
+                      : c.ink,
+                ),
               ),
             ),
           ],
-          const SizedBox(width: 10),
+          SizedBox(width: tightScaled ? 6 : 10),
           Container(
             padding: const EdgeInsets.all(3),
             decoration: BoxDecoration(
@@ -116,12 +127,14 @@ class StudioHeader extends StatelessWidget {
                 _NavTabButton(
                   title: 'Практика',
                   active: !tunerActive && !chordCatalogActive,
+                  compact: tightScaled,
                   onPressed: onSelectPractice,
                 ),
                 const SizedBox(width: 2),
                 _NavTabButton(
                   title: 'Тюнер',
                   active: tunerActive && !chordCatalogActive,
+                  compact: tightScaled,
                   onPressed: onSelectTuner,
                 ),
               ],
@@ -130,27 +143,30 @@ class StudioHeader extends StatelessWidget {
 
           const Spacer(),
 
-          // 2. Balanced Center Console: Draggable Measure & BPM + Metronome + Chord Catalog
-          _StudioScrubConsole(
-            practice: practice,
-            accent: accent,
-            onPreferenceChanged: onPreferenceChanged,
-            onOpenTempoDialog: onOpenTempoDialog,
-          ),
-          const SizedBox(width: 8),
-          _HeaderToolButton(
-            tooltip: 'Метроном',
-            icon: Icons.av_timer_rounded,
-            label: 'Метроном',
-            showLabel: wide,
-            active: practice.metronome,
-            accent: accent,
-            onPressed: () {
-              practice.setMetronome(!practice.metronome);
-              onPreferenceChanged();
-            },
-          ),
-          const SizedBox(width: 6),
+          // 2. Balanced Center Console: Draggable & Keyboard-Accessible Measure & BPM + Metronome + Chord Catalog
+          if (!tunerActive) ...[
+            _StudioScrubConsole(
+              practice: practice,
+              accent: accent,
+              compact: tightScaled,
+              onPreferenceChanged: onPreferenceChanged,
+              onOpenTempoDialog: onOpenTempoDialog,
+            ),
+            SizedBox(width: tightScaled ? 4 : 8),
+            _HeaderToolButton(
+              tooltip: 'Метроном',
+              icon: Icons.av_timer_rounded,
+              label: 'Метроном',
+              showLabel: wide,
+              active: practice.metronome,
+              accent: accent,
+              onPressed: () {
+                practice.setMetronome(!practice.metronome);
+                onPreferenceChanged();
+              },
+            ),
+            SizedBox(width: tightScaled ? 4 : 6),
+          ],
           _HeaderToolButton(
             tooltip: 'Каталог аккордов',
             icon: Icons.grid_view_rounded,
@@ -163,18 +179,24 @@ class StudioHeader extends StatelessWidget {
 
           const Spacer(),
 
-          // 3. Clean Right Zone: Unified Input Status (icon on left + Connect Guitar) + Settings
-          _HeaderGuitarInputControl(
-            audio: audio,
-            practice: practice,
-            compact: !wide,
-            onTap: () => onOpenSettings(
-              audio.playbackError != null && audio.error == null
-                  ? SettingsSection.playback
-                  : SettingsSection.input,
+          // 3. Clean Right Zone: Unified Input/Sound Status + Settings
+          Flexible(
+            flex: 0,
+            child: _HeaderGuitarInputControl(
+              audio: audio,
+              practice: practice,
+              compact: !wide,
+              ultraCompact: tightScaled,
+              onTap: () => onOpenSettings(
+                audio.playbackError != null &&
+                        audio.error == null &&
+                        audio.deviceError == null
+                    ? SettingsSection.playback
+                    : SettingsSection.input,
+              ),
             ),
           ),
-          const SizedBox(width: 6),
+          SizedBox(width: tightScaled ? 4 : 6),
           IconButton(
             tooltip: 'Настройки · ⌘,',
             onPressed: () => onOpenSettings(SettingsSection.input),
@@ -218,35 +240,43 @@ class _HeaderToolButton extends StatelessWidget {
     final c = StudioColors(context);
     return Tooltip(
       message: tooltip,
-      child: Material(
-        color: active ? c.tint : c.surfaceSubtle,
-        borderRadius: BorderRadius.circular(9),
-        child: InkWell(
+      child: Semantics(
+        button: true,
+        selected: active,
+        label: tooltip,
+        child: Material(
+          color: active ? c.tint : c.surfaceSubtle,
           borderRadius: BorderRadius.circular(9),
-          onTap: onPressed,
-          child: Container(
-            height: 34,
-            padding: EdgeInsets.symmetric(horizontal: showLabel ? 11 : 9),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  icon,
-                  size: 16.5,
-                  color: active ? c.accentText(accent) : c.muted,
-                ),
-                if (showLabel) ...[
-                  const SizedBox(width: 6),
-                  Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-                      color: active ? c.accentText(accent) : c.ink,
-                    ),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(9),
+            onTap: onPressed,
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 34),
+              padding: EdgeInsets.symmetric(
+                horizontal: showLabel ? 11 : 9,
+                vertical: 6,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    icon,
+                    size: 16.5,
+                    color: active ? c.accentText(accent) : c.muted,
                   ),
+                  if (showLabel) ...[
+                    const SizedBox(width: 6),
+                    Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                        color: active ? c.accentText(accent) : c.ink,
+                      ),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ),
@@ -261,12 +291,14 @@ class _StudioScrubConsole extends StatefulWidget {
     required this.practice,
     required this.accent,
     required this.onPreferenceChanged,
+    this.compact = false,
     this.onOpenTempoDialog,
   });
 
   final PracticeController practice;
   final Color accent;
   final VoidCallback onPreferenceChanged;
+  final bool compact;
   final VoidCallback? onOpenTempoDialog;
 
   @override
@@ -280,8 +312,31 @@ class _StudioScrubConsoleState extends State<_StudioScrubConsole> {
   double _measureDragAccum = 0;
   bool _draggingMeasure = false;
   bool _draggingTempo = false;
+  bool _measureFocused = false;
+  bool _tempoFocused = false;
 
   PracticeController get practice => widget.practice;
+
+  void _stepMeasure(int delta, int currentMeasure, int totalMeasures) {
+    if (practice.score.events.isEmpty) return;
+    final next = (currentMeasure + delta).clamp(1, totalMeasures);
+    practice.seekToMeasure(next);
+    widget.onPreferenceChanged();
+  }
+
+  void _stepTempo(double delta) {
+    practice.setTempo(practice.tempo + delta);
+    widget.onPreferenceChanged();
+  }
+
+  void _activateTempoDialog() {
+    final open = widget.onOpenTempoDialog;
+    if (open != null) {
+      open();
+    } else {
+      showTempoDialog(context, practice, onChanged: widget.onPreferenceChanged);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -292,8 +347,8 @@ class _StudioScrubConsoleState extends State<_StudioScrubConsole> {
     final totalMeasures = hasEvents ? score.measureCount : 1;
 
     return Container(
-      height: 34,
-      padding: const EdgeInsets.symmetric(horizontal: 4),
+      constraints: const BoxConstraints(minHeight: 34),
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
       decoration: BoxDecoration(
         color: c.surfaceSubtle,
         borderRadius: BorderRadius.circular(9),
@@ -301,75 +356,120 @@ class _StudioScrubConsoleState extends State<_StudioScrubConsole> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // Draggable Measure Scrubber
+          // Draggable & Keyboard-Accessible Measure Scrubber
           Tooltip(
-            message: 'Перетащите влево/вправо для смены такта',
-            child: MouseRegion(
-              cursor: hasEvents
-                  ? SystemMouseCursors.resizeLeftRight
-                  : SystemMouseCursors.basic,
-              child: GestureDetector(
-                key: const ValueKey('measure-scrub'),
-                behavior: HitTestBehavior.opaque,
-                onHorizontalDragStart: !hasEvents
-                    ? null
-                    : (_) {
-                        setState(() => _draggingMeasure = true);
-                        _dragStartMeasure = currentMeasure;
-                        _measureDragAccum = 0;
-                      },
-                onHorizontalDragUpdate: !hasEvents
-                    ? null
-                    : (details) {
-                        _measureDragAccum += details.delta.dx;
-                        final deltaBars = (_measureDragAccum / 14.0).round();
-                        final target = (_dragStartMeasure + deltaBars).clamp(
-                          1,
-                          totalMeasures,
-                        );
-                        practice.seekToMeasure(target);
-                      },
-                onHorizontalDragEnd: !hasEvents
-                    ? null
-                    : (_) {
-                        setState(() => _draggingMeasure = false);
-                        widget.onPreferenceChanged();
-                      },
-                onHorizontalDragCancel: () =>
-                    setState(() => _draggingMeasure = false),
-                child: Container(
-                  height: 28,
-                  padding: const EdgeInsets.symmetric(horizontal: 9),
-                  decoration: BoxDecoration(
-                    color: _draggingMeasure ? c.tint : Colors.transparent,
-                    borderRadius: BorderRadius.circular(7),
-                  ),
-                  alignment: Alignment.center,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        'ТАКТ',
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: 0.4,
-                          color: c.muted,
-                        ),
+            message:
+                'Такт: перетащите мышкой или используйте стрелки ↑/↓ при фокусе',
+            child: Semantics(
+              label: 'Такт',
+              value: '$currentMeasure из $totalMeasures',
+              increasedValue:
+                  '${(currentMeasure + 1).clamp(1, totalMeasures)} из $totalMeasures',
+              decreasedValue:
+                  '${(currentMeasure - 1).clamp(1, totalMeasures)} из $totalMeasures',
+              onIncrease: hasEvents && currentMeasure < totalMeasures
+                  ? () => _stepMeasure(1, currentMeasure, totalMeasures)
+                  : null,
+              onDecrease: hasEvents && currentMeasure > 1
+                  ? () => _stepMeasure(-1, currentMeasure, totalMeasures)
+                  : null,
+              child: Focus(
+                onFocusChange: (f) => setState(() => _measureFocused = f),
+                onKeyEvent: (_, event) {
+                  if (!hasEvents || event is! KeyDownEvent) {
+                    return KeyEventResult.ignored;
+                  }
+                  if (event.logicalKey == LogicalKeyboardKey.arrowUp ||
+                      event.logicalKey == LogicalKeyboardKey.arrowRight) {
+                    _stepMeasure(1, currentMeasure, totalMeasures);
+                    return KeyEventResult.handled;
+                  }
+                  if (event.logicalKey == LogicalKeyboardKey.arrowDown ||
+                      event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+                    _stepMeasure(-1, currentMeasure, totalMeasures);
+                    return KeyEventResult.handled;
+                  }
+                  return KeyEventResult.ignored;
+                },
+                child: MouseRegion(
+                  cursor: hasEvents
+                      ? SystemMouseCursors.resizeLeftRight
+                      : SystemMouseCursors.basic,
+                  child: GestureDetector(
+                    key: const ValueKey('measure-scrub'),
+                    behavior: HitTestBehavior.opaque,
+                    onHorizontalDragStart: !hasEvents
+                        ? null
+                        : (_) {
+                            setState(() => _draggingMeasure = true);
+                            _dragStartMeasure = currentMeasure;
+                            _measureDragAccum = 0;
+                          },
+                    onHorizontalDragUpdate: !hasEvents
+                        ? null
+                        : (details) {
+                            _measureDragAccum += details.delta.dx;
+                            final deltaBars = (_measureDragAccum / 14.0)
+                                .round();
+                            final target = (_dragStartMeasure + deltaBars)
+                                .clamp(1, totalMeasures);
+                            practice.seekToMeasure(target);
+                          },
+                    onHorizontalDragEnd: !hasEvents
+                        ? null
+                        : (_) {
+                            setState(() => _draggingMeasure = false);
+                            widget.onPreferenceChanged();
+                          },
+                    onHorizontalDragCancel: () =>
+                        setState(() => _draggingMeasure = false),
+                    child: Container(
+                      constraints: const BoxConstraints(minHeight: 28),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: widget.compact ? 6 : 9,
+                        vertical: 3,
                       ),
-                      const SizedBox(width: 5),
-                      Text(
-                        '${currentMeasure.toString().padLeft(2, '0')}/${totalMeasures.toString().padLeft(2, '0')}',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: _draggingMeasure
-                              ? c.accentText(widget.accent)
-                              : c.ink,
-                          fontFeatures: tabularFigures,
-                        ),
+                      decoration: BoxDecoration(
+                        color: _draggingMeasure || _measureFocused
+                            ? c.tint
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(7),
+                        border: _measureFocused
+                            ? Border.all(
+                                color: widget.accent.withValues(alpha: 0.7),
+                              )
+                            : null,
                       ),
-                    ],
+                      alignment: Alignment.center,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (!widget.compact) ...[
+                            Text(
+                              'ТАКТ',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: 0.4,
+                                color: c.muted,
+                              ),
+                            ),
+                            const SizedBox(width: 5),
+                          ],
+                          Text(
+                            '${currentMeasure.toString().padLeft(2, '0')}/${totalMeasures.toString().padLeft(2, '0')}',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: _draggingMeasure
+                                  ? c.accentText(widget.accent)
+                                  : c.ink,
+                              fontFeatures: tabularFigures,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -381,83 +481,128 @@ class _StudioScrubConsoleState extends State<_StudioScrubConsole> {
             margin: const EdgeInsets.symmetric(horizontal: 2),
             color: c.line,
           ),
-          // Draggable & Tappable Tempo Scrubber
+          // Draggable, Tappable & Keyboard-Accessible Tempo Scrubber
           Tooltip(
             message:
-                'Перетащите влево/вправо для изменения BPM · нажмите для настроек темпа и размера',
-            child: MouseRegion(
-              cursor: SystemMouseCursors.resizeLeftRight,
-              child: GestureDetector(
-                key: const ValueKey('tempo-scrub'),
-                behavior: HitTestBehavior.opaque,
-                onTap:
-                    widget.onOpenTempoDialog ??
-                    () => showTempoDialog(
-                      context,
-                      practice,
-                      onChanged: widget.onPreferenceChanged,
-                    ),
-                onHorizontalDragStart: (_) {
-                  setState(() => _draggingTempo = true);
-                  _dragStartTempo = practice.tempo;
-                  _tempoDragAccum = 0;
+                'Темп: перетащите мышкой, стрелки ↑/↓ при фокусе или нажмите для настроек',
+            child: Semantics(
+              button: true,
+              label: 'Темп и размер такта',
+              value:
+                  '${practice.tempo.round()} BPM, ${score.beatsPerBar}/${score.beatUnit}',
+              increasedValue:
+                  '${(practice.tempo.round() + 1).clamp(30, 240)} BPM',
+              decreasedValue:
+                  '${(practice.tempo.round() - 1).clamp(30, 240)} BPM',
+              onTap: _activateTempoDialog,
+              onIncrease: practice.tempo < 240 ? () => _stepTempo(1) : null,
+              onDecrease: practice.tempo > 30 ? () => _stepTempo(-1) : null,
+              child: Focus(
+                onFocusChange: (f) => setState(() => _tempoFocused = f),
+                onKeyEvent: (_, event) {
+                  if (event is! KeyDownEvent) return KeyEventResult.ignored;
+                  final step = HardwareKeyboard.instance.isShiftPressed
+                      ? 5.0
+                      : 1.0;
+                  if (event.logicalKey == LogicalKeyboardKey.arrowUp ||
+                      event.logicalKey == LogicalKeyboardKey.arrowRight) {
+                    _stepTempo(step);
+                    return KeyEventResult.handled;
+                  }
+                  if (event.logicalKey == LogicalKeyboardKey.arrowDown ||
+                      event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+                    _stepTempo(-step);
+                    return KeyEventResult.handled;
+                  }
+                  if (event.logicalKey == LogicalKeyboardKey.enter ||
+                      event.logicalKey == LogicalKeyboardKey.numpadEnter) {
+                    _activateTempoDialog();
+                    return KeyEventResult.handled;
+                  }
+                  return KeyEventResult.ignored;
                 },
-                onHorizontalDragUpdate: (details) {
-                  _tempoDragAccum += details.delta.dx;
-                  final deltaBpm = (_tempoDragAccum / 3.5).roundToDouble();
-                  practice.setTempo(_dragStartTempo + deltaBpm);
-                },
-                onHorizontalDragEnd: (_) {
-                  setState(() => _draggingTempo = false);
-                  widget.onPreferenceChanged();
-                },
-                onHorizontalDragCancel: () =>
-                    setState(() => _draggingTempo = false),
-                child: Container(
-                  height: 28,
-                  padding: const EdgeInsets.symmetric(horizontal: 9),
-                  decoration: BoxDecoration(
-                    color: _draggingTempo ? c.tint : Colors.transparent,
-                    borderRadius: BorderRadius.circular(7),
-                  ),
-                  alignment: Alignment.center,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        '${practice.tempo.round()}',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                          color: _draggingTempo
-                              ? c.accentText(widget.accent)
-                              : c.ink,
-                          fontFeatures: tabularFigures,
-                        ),
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.resizeLeftRight,
+                  child: GestureDetector(
+                    key: const ValueKey('tempo-scrub'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: _activateTempoDialog,
+                    onHorizontalDragStart: (_) {
+                      setState(() => _draggingTempo = true);
+                      _dragStartTempo = practice.tempo;
+                      _tempoDragAccum = 0;
+                    },
+                    onHorizontalDragUpdate: (details) {
+                      _tempoDragAccum += details.delta.dx;
+                      final deltaBpm = (_tempoDragAccum / 3.5).roundToDouble();
+                      practice.setTempo(_dragStartTempo + deltaBpm);
+                    },
+                    onHorizontalDragEnd: (_) {
+                      setState(() => _draggingTempo = false);
+                      widget.onPreferenceChanged();
+                    },
+                    onHorizontalDragCancel: () =>
+                        setState(() => _draggingTempo = false),
+                    child: Container(
+                      constraints: const BoxConstraints(minHeight: 28),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: widget.compact ? 6 : 9,
+                        vertical: 3,
                       ),
-                      if (practice.isSpeedTrainerActive) ...[
-                        const SizedBox(width: 2),
-                        Text(
-                          '→${practice.speedTrainerTargetTempo.round()}',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: c.accentText(widget.accent),
-                            fontFeatures: tabularFigures,
+                      decoration: BoxDecoration(
+                        color: _draggingTempo || _tempoFocused
+                            ? c.tint
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(7),
+                        border: _tempoFocused
+                            ? Border.all(
+                                color: widget.accent.withValues(alpha: 0.7),
+                              )
+                            : null,
+                      ),
+                      alignment: Alignment.center,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '${practice.tempo.round()}',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: _draggingTempo
+                                  ? c.accentText(widget.accent)
+                                  : c.ink,
+                              fontFeatures: tabularFigures,
+                            ),
                           ),
-                        ),
-                      ],
-                      const SizedBox(width: 4),
-                      Text(
-                        'BPM · ${score.beatsPerBar}/${score.beatUnit}',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
-                          color: c.muted,
-                          fontFeatures: tabularFigures,
-                        ),
+                          if (practice.isSpeedTrainerActive &&
+                              !widget.compact) ...[
+                            const SizedBox(width: 2),
+                            Text(
+                              '→${practice.speedTrainerTargetTempo.round()}',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: c.accentText(widget.accent),
+                                fontFeatures: tabularFigures,
+                              ),
+                            ),
+                          ],
+                          const SizedBox(width: 4),
+                          Text(
+                            widget.compact
+                                ? 'BPM'
+                                : 'BPM · ${score.beatsPerBar}/${score.beatUnit}',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w500,
+                              color: c.muted,
+                              fontFeatures: tabularFigures,
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -476,12 +621,14 @@ class _HeaderGuitarInputControl extends StatelessWidget {
     required this.audio,
     required this.practice,
     required this.compact,
+    this.ultraCompact = false,
     required this.onTap,
   });
 
   final AudioInput audio;
   final PracticeController practice;
   final bool compact;
+  final bool ultraCompact;
   final VoidCallback onTap;
 
   @override
@@ -491,10 +638,10 @@ class _HeaderGuitarInputControl extends StatelessWidget {
       builder: (context, _) {
         final c = StudioColors(context);
         final scheme = Theme.of(context).colorScheme;
-        final hasIssue =
-            audio.error != null ||
-            audio.deviceError != null ||
-            audio.playbackError != null;
+        final hasInputIssue = audio.error != null || audio.deviceError != null;
+        final hasPlaybackOnlyIssue =
+            !hasInputIssue && audio.playbackError != null;
+        final hasIssue = hasInputIssue || hasPlaybackOnlyIssue;
         final device = audio.devices
             .where((d) => d.id == audio.selectedDeviceId)
             .firstOrNull;
@@ -503,7 +650,7 @@ class _HeaderGuitarInputControl extends StatelessWidget {
         final validPitch =
             audio.isRunning &&
             reading?.midi != null &&
-            (reading?.confidence ?? 0) >= 0.80 &&
+            (reading?.confidence ?? 0) >= 0.75 &&
             (reading?.rms ?? 0) >= practice.noiseGate;
         final liveNote = validPitch
             ? midiNoteName(reading!.midi!.round())
@@ -511,7 +658,9 @@ class _HeaderGuitarInputControl extends StatelessWidget {
 
         final label = audio.isStarting
             ? 'Подключение…'
-            : hasIssue
+            : hasPlaybackOnlyIssue
+            ? 'Ошибка звука'
+            : hasInputIssue
             ? 'Ошибка входа'
             : audio.isRunning
             ? (compact
@@ -519,7 +668,9 @@ class _HeaderGuitarInputControl extends StatelessWidget {
                   : '${device?.name ?? 'Гитара'} · ${audio.channel + 1}')
             : (compact ? 'Гитара' : 'Подключить гитару');
 
-        final statusTooltip = hasIssue
+        final statusTooltip = hasPlaybackOnlyIssue
+            ? 'Ошибка воспроизведения — нажмите для настройки звука'
+            : hasInputIssue
             ? 'Ошибка аудиовхода — нажмите для настройки'
             : !audio.isRunning
             ? 'Вход выключен — подключить гитару'
@@ -529,85 +680,100 @@ class _HeaderGuitarInputControl extends StatelessWidget {
 
         return Tooltip(
           message: statusTooltip,
-          child: Material(
-            color: hasIssue
-                ? scheme.errorContainer.withValues(alpha: 0.65)
-                : audio.isRunning
-                ? c.tint
-                : c.surfaceSubtle,
-            borderRadius: BorderRadius.circular(9),
-            child: InkWell(
-              key: const ValueKey('header-guitar-input'),
+          child: Semantics(
+            button: true,
+            label: '$label. $statusTooltip',
+            child: Material(
+              color: hasIssue
+                  ? scheme.errorContainer.withValues(alpha: 0.65)
+                  : audio.isRunning
+                  ? c.tint
+                  : c.surfaceSubtle,
               borderRadius: BorderRadius.circular(9),
-              onTap: onTap,
-              child: Container(
-                height: 34,
-                constraints: BoxConstraints(maxWidth: compact ? 132 : 216),
-                padding: const EdgeInsets.fromLTRB(5, 0, 10, 0),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    // Left icon slot representing silence / live note / error
-                    Container(
-                      height: 24,
-                      constraints: const BoxConstraints(minWidth: 24),
-                      padding: EdgeInsets.symmetric(
-                        horizontal: liveNote != null ? 6 : 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: liveNote != null
-                            ? c.success.withValues(alpha: 0.16)
-                            : c.paper.withValues(alpha: c.dark ? 0.55 : 0.75),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            hasIssue
-                                ? Icons.error_outline_rounded
-                                : !audio.isRunning
-                                ? Icons.mic_off_outlined
-                                : liveNote != null
-                                ? Icons.graphic_eq_rounded
-                                : Icons.hearing_disabled_outlined,
-                            size: 14,
-                            color: hasIssue
-                                ? scheme.error
-                                : liveNote != null
-                                ? c.success
-                                : c.muted,
-                          ),
-                          if (liveNote != null) ...[
-                            const SizedBox(width: 4),
-                            Text(
-                              liveNote,
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w700,
-                                color: c.success,
-                                fontFeatures: tabularFigures,
-                              ),
+              child: InkWell(
+                key: const ValueKey('header-guitar-input'),
+                borderRadius: BorderRadius.circular(9),
+                onTap: onTap,
+                child: Container(
+                  constraints: BoxConstraints(
+                    minHeight: 34,
+                    maxWidth: ultraCompact
+                        ? 106
+                        : compact
+                        ? 132
+                        : 216,
+                  ),
+                  padding: EdgeInsets.fromLTRB(5, 4, ultraCompact ? 6 : 10, 4),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      // Left icon slot representing silence / live note / error
+                      Container(
+                        constraints: const BoxConstraints(
+                          minHeight: 24,
+                          minWidth: 24,
+                        ),
+                        padding: EdgeInsets.symmetric(
+                          horizontal: liveNote != null ? 6 : 4,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: liveNote != null
+                              ? c.success.withValues(alpha: 0.16)
+                              : c.paper.withValues(alpha: c.dark ? 0.55 : 0.75),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              hasIssue
+                                  ? Icons.error_outline_rounded
+                                  : !audio.isRunning
+                                  ? Icons.mic_off_outlined
+                                  : liveNote != null
+                                  ? Icons.graphic_eq_rounded
+                                  : Icons.hearing_disabled_outlined,
+                              size: 14,
+                              color: hasIssue
+                                  ? scheme.error
+                                  : liveNote != null
+                                  ? c.success
+                                  : c.muted,
                             ),
+                            if (liveNote != null && !ultraCompact) ...[
+                              const SizedBox(width: 4),
+                              Text(
+                                liveNote,
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: c.success,
+                                  fontFeatures: tabularFigures,
+                                ),
+                              ),
+                            ],
                           ],
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 7),
-                    Flexible(
-                      child: Text(
-                        label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: hasIssue ? scheme.onErrorContainer : c.ink,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                          fontFeatures: tabularFigures,
                         ),
                       ),
-                    ),
-                  ],
+                      if (!ultraCompact) ...[
+                        const SizedBox(width: 7),
+                        Flexible(
+                          child: Text(
+                            label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: hasIssue ? scheme.onErrorContainer : c.ink,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                              fontFeatures: tabularFigures,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -622,32 +788,42 @@ class _NavTabButton extends StatelessWidget {
   const _NavTabButton({
     required this.title,
     required this.active,
+    this.compact = false,
     required this.onPressed,
   });
 
   final String title;
   final bool active;
+  final bool compact;
   final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
     final c = StudioColors(context);
-    return Material(
-      color: active ? c.paper : Colors.transparent,
-      borderRadius: BorderRadius.circular(7),
-      elevation: active && !c.dark ? 0.5 : 0,
-      shadowColor: Colors.black26,
-      child: InkWell(
+    return Semantics(
+      button: true,
+      selected: active,
+      label: title,
+      child: Material(
+        color: active ? c.paper : Colors.transparent,
         borderRadius: BorderRadius.circular(7),
-        onTap: onPressed,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          child: Text(
-            title,
-            style: TextStyle(
-              fontSize: 12,
-              color: active ? c.ink : c.muted,
-              fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+        elevation: active && !c.dark ? 0.5 : 0,
+        shadowColor: Colors.black26,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(7),
+          onTap: onPressed,
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? 8 : 12,
+              vertical: 6,
+            ),
+            child: Text(
+              title,
+              style: TextStyle(
+                fontSize: 12,
+                color: active ? c.ink : c.muted,
+                fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+              ),
             ),
           ),
         ),
@@ -662,11 +838,13 @@ class StudioStatusBar extends StatelessWidget {
     required this.audio,
     required this.practice,
     required this.onOpenSettings,
+    this.tunerActive = false,
   });
 
   final AudioInput audio;
   final PracticeController practice;
   final ValueChanged<SettingsSection> onOpenSettings;
+  final bool tunerActive;
 
   @override
   Widget build(BuildContext context) {
@@ -675,13 +853,14 @@ class StudioStatusBar extends StatelessWidget {
       builder: (context, _) {
         final c = StudioColors(context);
         final hasStats = practice.correct + practice.mistakes > 0;
+        final textScale = MediaQuery.textScalerOf(context).scale(1.0);
         return Container(
-          height: 26,
+          constraints: const BoxConstraints(minHeight: 26),
           decoration: BoxDecoration(
             color: c.paper,
             border: Border(top: BorderSide(color: c.line)),
           ),
-          padding: const EdgeInsets.symmetric(horizontal: 18),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 3),
           child: Row(
             children: [
               if (audio.isRunning) ...[
@@ -708,7 +887,9 @@ class StudioStatusBar extends StatelessWidget {
               ],
               Expanded(
                 child: Text(
-                  hasStats
+                  tunerActive
+                      ? 'Тюнер гитары · Эталон A4 = 440 Гц'
+                      : hasStats
                       ? 'Сыграно: ${practice.correct}  ·  Точность ${practice.accuracy}%'
                       : 'Выделяйте петлю A–B прямо на табулатуре · Прокрутка трекпадом или колесом',
                   maxLines: 1,
@@ -720,13 +901,19 @@ class StudioStatusBar extends StatelessWidget {
                   ),
                 ),
               ),
-              const SizedBox(width: 12),
-              Text(
-                'Пробел — старт/пауза  ·  ←/→ — шаг  ·  ⌘O — открыть файл',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 10.5, color: c.muted),
-              ),
+              if (textScale < 1.55) ...[
+                const SizedBox(width: 12),
+                Flexible(
+                  child: Text(
+                    tunerActive
+                        ? '⌘, — настройки входа и звука  ·  ⌘O — открыть файл'
+                        : 'Пробел — старт/пауза  ·  ←/→ — шаг  ·  ⌘O — открыть файл',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 10.5, color: c.muted),
+                  ),
+                ),
+              ],
             ],
           ),
         );

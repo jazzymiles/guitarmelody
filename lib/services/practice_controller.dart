@@ -6,6 +6,38 @@ import 'audio_input.dart';
 
 enum PracticeMode { wait, rhythm, listen }
 
+class _PitchFrame {
+  const _PitchFrame({
+    required this.time,
+    required this.candidates,
+    required this.chroma,
+    required this.polyphonic,
+    required this.pastCooldown,
+    required this.globalAttack,
+  });
+
+  final DateTime time;
+  final Map<int, PitchCandidate> candidates;
+  final List<double> chroma;
+  final bool polyphonic;
+  final bool pastCooldown;
+  final bool globalAttack;
+}
+
+class _MissedRhythmStep {
+  _MissedRhythmStep(
+    this.event,
+    this.boundary,
+    Set<int> credited, {
+    required this.wrapped,
+  }) : credited = Set.of(credited);
+
+  final TabEvent event;
+  final DateTime boundary;
+  final Set<int> credited;
+  final bool wrapped;
+}
+
 class PracticeController extends ChangeNotifier {
   PracticeController(this.audio, TabScore initial) : score = initial {
     tempo = score.bpm.toDouble();
@@ -39,22 +71,40 @@ class PracticeController extends ChangeNotifier {
   String? feedback;
   final Set<int> matched = {};
   final Set<int> matchedNoteIndices = {};
+
   Timer? _timer;
   Timer? _countInTimer;
   Timer? _metronomeTimer;
   int _metronomeBeat = 0;
-  int? _lastPitch;
-  int _stableFrames = 0;
-  bool _armed = true;
-  DateTime? _quietSince;
   double? _lastTimestamp;
-  int? _lastWrong;
-  int? _acceptedPitch;
+  DateTime? _streamOrigin;
+  bool _sawPolyphonicInput = false;
+
+  // Distinguish held strings from fresh attacks across steps.
+  final Map<int, int> _pitchStreak = {};
+  final Map<int, DateTime> _ringingPitches = {};
+  final Set<int> _stepCarryoverPitches = {};
+  final Set<int> _stepCarryoverPitchClasses = {};
+  final Map<int, DateTime> _pendingPitchAttackAt = {};
+  DateTime? _globalAttackAt;
   DateTime? _lastAcceptedAt;
+  bool _lastHitWasChord = false;
+  DateTime? _quietSince;
+  int? _wrongStreakPitch;
+  int _wrongStreakCount = 0;
+  int? _lastWrong;
+
+  // Only the two neighbouring rhythm steps may receive an off-beat hit.
+  final Set<int> _preMatchedNextIndices = {};
+  _MissedRhythmStep? _recentMiss;
+
   bool _disposed = false;
   bool _starting = false;
   int _startRequest = 0;
   final Stopwatch _stepWatch = Stopwatch();
+  Duration _stepTimerDuration = Duration.zero;
+  DateTime? _stepAnchorTime;
+  DateTime? _lastProcessedTime;
   final List<DateTime> _tapTimes = [];
   double _stepTotalBeats = 0;
   double _stepElapsedBeats = 0;
@@ -156,14 +206,50 @@ class PracticeController extends ChangeNotifier {
   void _resetInput() {
     matched.clear();
     matchedNoteIndices.clear();
-    _lastPitch = null;
-    _stableFrames = 0;
-    _armed = true;
-    _quietSince = null;
-    _lastWrong = null;
-    _acceptedPitch = null;
+    _pitchStreak.clear();
+    _ringingPitches.clear();
+    _stepCarryoverPitches.clear();
+    _stepCarryoverPitchClasses.clear();
+    _pendingPitchAttackAt.clear();
+    _globalAttackAt = null;
     _lastAcceptedAt = null;
+    _lastHitWasChord = false;
+    _quietSince = null;
+    _resetWrongStreak();
+    _lastWrong = null;
     _lastTimestamp = null;
+    _streamOrigin = null;
+    _sawPolyphonicInput = false;
+    _preMatchedNextIndices.clear();
+    _recentMiss = null;
+    _stepAnchorTime = null;
+    _lastProcessedTime = null;
+  }
+
+  void _prepareNextStep({required DateTime now, required Set<int> activeNow}) {
+    // A timer tick is not a pluck. Keep the physical attack time across
+    // beats, and never latch notes that were missed or released in silence.
+    final justMatched = matched.intersection(_stepCarryoverPitches);
+    matched.clear();
+    matchedNoteIndices.clear();
+    _stepCarryoverPitches
+      ..clear()
+      ..addAll(activeNow)
+      ..addAll(justMatched);
+    for (final entry in _ringingPitches.entries) {
+      if (now.difference(entry.value).inMilliseconds <= 36 &&
+          (_pitchStreak[entry.key] ?? 0) >= 2) {
+        _stepCarryoverPitches.add(entry.key);
+      }
+    }
+    _stepCarryoverPitchClasses.clear();
+    if (_lastHitWasChord) {
+      for (final m in justMatched) {
+        _stepCarryoverPitchClasses.add(m % 12);
+      }
+    }
+    _resetWrongStreak();
+    _lastWrong = null;
   }
 
   void setNoiseGate(double value) {
@@ -272,26 +358,16 @@ class PracticeController extends ChangeNotifier {
       if (score.events.isNotEmpty &&
           (isTimedMode || current.notes.isEmpty) &&
           _stepWatch.isRunning) {
-        final elapsedSeconds = _stepWatch.elapsedMicroseconds / 1000000;
-        _stepElapsedBeats += elapsedSeconds * _stepTempo / 60;
-        _stepWatch
-          ..reset()
-          ..start();
-        _stepTempo = tempo;
+        // Restart both clocks at the same musical position. Otherwise the
+        // portion already played is counted twice in the next hit window.
+        final elapsed = _elapsedInStep(_lastProcessedTime);
+        _stepElapsedBeats += elapsed.inMicroseconds * _stepTempo / 60000000;
+        _stepAnchorTime = _stepAnchorTime?.add(elapsed);
         final remainingBeats = (_stepTotalBeats - _stepElapsedBeats).clamp(
           0.0,
           _stepTotalBeats,
         );
-        _timer?.cancel();
-        _timer = Timer(
-          Duration(
-            milliseconds: (remainingBeats * 60000 / tempo).round().clamp(
-              16,
-              600000,
-            ),
-          ),
-          _advance,
-        );
+        _scheduleStepTimer(remainingBeats * 60 / tempo, minMs: 16);
       }
     }
     if (notify) notifyListeners();
@@ -326,6 +402,7 @@ class PracticeController extends ChangeNotifier {
   }
 
   void setLoop(bool value, {int? start, int? end, bool notify = true}) {
+    final nextBefore = _nextRhythmIndex();
     loop = value;
     if (score.events.isEmpty) {
       if (notify) notifyListeners();
@@ -333,6 +410,7 @@ class PracticeController extends ChangeNotifier {
     }
     loopStart = (start ?? loopStart).clamp(0, score.events.length - 1);
     loopEnd = (end ?? endIndex).clamp(loopStart, score.events.length - 1);
+    if (nextBefore != _nextRhythmIndex()) _preMatchedNextIndices.clear();
     if (loop && (index < loopStart || index > endIndex)) {
       seek(loopStart, notify: notify);
       return;
@@ -549,34 +627,71 @@ class PracticeController extends ChangeNotifier {
   }
 
   void _startStepTimer(double beats, double seconds) {
+    _stepAnchorTime = _lastProcessedTime;
+    _stepTotalBeats = beats;
+    _stepElapsedBeats = 0;
+    _scheduleStepTimer(seconds, minMs: 40);
+  }
+
+  void _scheduleStepTimer(double seconds, {required int minMs}) {
     _timer?.cancel();
     _stepWatch
       ..reset()
       ..start();
-    _stepTotalBeats = beats;
-    _stepElapsedBeats = 0;
     _stepTempo = tempo;
-    _timer = Timer(
-      Duration(milliseconds: (seconds * 1000).round().clamp(40, 600000)),
-      _advance,
+    _stepTimerDuration = Duration(
+      milliseconds: (seconds * 1000).round().clamp(minMs, 600000),
     );
+    _timer = Timer(_stepTimerDuration, _advance);
   }
 
-  void _advance() {
+  int? _nextRhythmIndex() {
+    if (score.events.isEmpty) return null;
+    final end = loop ? endIndex : score.events.length - 1;
+    if (index < end) return index + 1;
+    if (loop) return loopStart;
+    return null;
+  }
+
+  Duration _elapsedInStep(DateTime? now) {
+    final wall = _stepWatch.elapsed;
+    if (_stepAnchorTime == null || now == null) return wall;
+    final recorded = now.difference(_stepAnchorTime!);
+    return recorded > wall ? recorded : wall;
+  }
+
+  void _advance({DateTime? triggeredAt, Set<int> activeAtAdvance = const {}}) {
     _stepWatch
       ..stop()
       ..reset();
     if (!running || score.events.isEmpty) return;
+
+    final now =
+        triggeredAt ??
+        _stepAnchorTime?.add(_stepTimerDuration) ??
+        DateTime.now();
+    _lastProcessedTime = now;
+    final finishedEvent = current;
+
     if (mode == PracticeMode.rhythm &&
-        current.notes.isNotEmpty &&
-        matchedNoteIndices.length < current.notes.length) {
+        finishedEvent.notes.isNotEmpty &&
+        matchedNoteIndices.length < finishedEvent.notes.length) {
       final missed = arpeggiateChords
-          ? current.notes.length - matchedNoteIndices.length
+          ? finishedEvent.notes.length - matchedNoteIndices.length
           : 1;
       mistakes += missed;
       _loopPassMistakes += missed;
       feedback = 'Мимо доли';
+      _recentMiss = _MissedRhythmStep(
+        finishedEvent,
+        now,
+        matchedNoteIndices,
+        wrapped: loop && index >= endIndex,
+      );
+    } else {
+      _recentMiss = null;
     }
+
     final end = loop ? endIndex : score.events.length - 1;
     if (index >= end) {
       if (loop) {
@@ -620,9 +735,19 @@ class PracticeController extends ChangeNotifier {
     } else {
       index++;
     }
-    matched.clear();
-    matchedNoteIndices.clear();
-    _lastWrong = null;
+
+    _prepareNextStep(now: now, activeNow: activeAtAdvance);
+
+    // Early hits are scored only once the cursor reaches their beat.
+    if (mode == PracticeMode.rhythm && _preMatchedNextIndices.isNotEmpty) {
+      matchedNoteIndices.addAll(_preMatchedNextIndices);
+      matched.addAll(_preMatchedNextIndices.map((i) => current.notes[i].midi));
+      _stepCarryoverPitches.addAll(matched);
+      correct += _credits(current, _preMatchedNextIndices);
+      feedback = 'Верно';
+      _preMatchedNextIndices.clear();
+    }
+
     notifyListeners();
     if (mode == PracticeMode.listen) {
       _playCurrent();
@@ -640,131 +765,381 @@ class PracticeController extends ChangeNotifier {
       return;
     }
     final reading = audio.reading;
-    if (reading == null || reading.timestamp == _lastTimestamp) return;
+    if (reading == null ||
+        !reading.timestamp.isFinite ||
+        (_lastTimestamp != null && reading.timestamp <= _lastTimestamp!)) {
+      return;
+    }
     _lastTimestamp = reading.timestamp;
+    // The first few frames of a strum can precede spectral confirmation.
+    _sawPolyphonicInput |= reading.supportsPolyphony;
+    // EventChannel can deliver several hops in one batch. Their native
+    // monotonic timestamps preserve pluck spacing even after a UI stall.
+    final stamp = Duration(microseconds: (reading.timestamp * 1000000).round());
+    _streamOrigin ??= DateTime.now().subtract(stamp);
     processPitch(
+      now: _streamOrigin!.add(stamp),
       midi: reading.midi,
       rms: reading.rms,
       confidence: reading.confidence,
       attack: reading.attack,
+      attackStrength: reading.attackStrength,
+      pitches: reading.pitches,
+      chroma: reading.chroma,
     );
   }
 
-  /// Stable, pitched frames count as a note. Sustaining a note never completes
-  /// the next identical target without a release or a new physical attack.
+  /// Processes one detector hop. The same match rules apply to the active
+  /// event and the two neighbouring rhythm windows.
   @visibleForTesting
   void processPitch({
     double? midi,
     required double rms,
     required double confidence,
     bool attack = false,
+    double attackStrength = 0,
+    List<PitchCandidate> pitches = const [],
+    List<double> chroma = const [],
     DateTime? now,
   }) {
     if (!running || isCountingIn || !usesGuitarInput || score.events.isEmpty) {
       return;
     }
     final time = now ?? DateTime.now();
-    // Only actual silence releases the latch. Pitch-detection uncertainty can
-    // happen while a string is still ringing and must not create a new note.
-    if (rms < noiseGate) {
-      _quietSince ??= time;
-      _lastPitch = null;
-      _stableFrames = 0;
-      if (time.difference(_quietSince!).inMilliseconds >= 120) {
-        _armed = true;
-        _lastWrong = null;
-      }
+    _lastProcessedTime = time;
+    _stepAnchorTime ??= time.subtract(_stepWatch.elapsed);
+    if (!rms.isFinite || rms < noiseGate) {
+      _observeQuiet(time);
       return;
-    }
-    // An attack may arrive on the noisy initial frame. Keep it latched until
-    // pitch is stable, but ignore duplicated attack reports from one pluck.
-    if (attack &&
-        (_lastAcceptedAt == null ||
-            time.difference(_lastAcceptedAt!).inMilliseconds >= 100)) {
-      _armed = true;
-      _lastWrong = null;
     }
     _quietSince = null;
-    final isChordEvent = current.notes.length > 1;
-    final minConfidence = isChordEvent && !arpeggiateChords ? 0.62 : 0.80;
-    if (midi == null || !midi.isFinite || confidence < minConfidence) {
-      _lastPitch = null;
-      _stableFrames = 0;
-      return;
-    }
-    final pitch = midi.round();
-    final maxCentsDeviation = isChordEvent && !arpeggiateChords ? 0.46 : 0.40;
-    if ((midi - pitch).abs() > maxCentsDeviation) {
-      _lastPitch = null;
-      _stableFrames = 0;
-      return;
-    }
-    if (pitch != _lastPitch) {
-      _lastPitch = pitch;
-      _stableFrames = 1;
-    } else {
-      _stableFrames++;
-    }
-    if (current.notes.isEmpty || _stableFrames < 2) return;
-    // A genuinely stable different pitch also identifies a new played note.
-    if (pitch != _acceptedPitch) _armed = true;
-    if (!_armed) return;
-    _armed = false;
-    _acceptedPitch = pitch;
-    _lastAcceptedAt = time;
 
-    if (isChordEvent && !arpeggiateChords) {
-      final chordMatch = current.notes.any(
-        (n) =>
-            n.midi == pitch ||
-            (current.notes.length >= 3 && (n.midi % 12) == (pitch % 12)),
-      );
-      if (chordMatch) {
-        if (matchedNoteIndices.length < current.notes.length) {
-          for (var i = 0; i < current.notes.length; i++) {
-            matchedNoteIndices.add(i);
-            matched.add(current.notes[i].midi);
-          }
-          _lastWrong = null;
-          correct++;
-          feedback = 'Верно';
-          if (mode == PracticeMode.wait) {
-            _advance();
-          } else {
-            notifyListeners();
-          }
-        }
-      } else if (confidence >= 0.80 && pitch != _lastWrong) {
-        _lastWrong = pitch;
-        mistakes++;
-        _loopPassMistakes++;
-        feedback = 'Попробуйте ещё раз';
-        notifyListeners();
-      }
+    final cooldown = _lastHitWasChord ? 105 : 85;
+    final pastCooldown =
+        _lastAcceptedAt == null ||
+        time.difference(_lastAcceptedAt!).inMilliseconds >= cooldown;
+    final polyphonic = pitches.isNotEmpty || chroma.isNotEmpty;
+    // A temporary dropout of secondary candidates must not turn a strum
+    // into the single-pitch fallback of a monophonic source.
+    _sawPolyphonicInput |= polyphonic;
+    // A pick transient may precede the first pitched frame. Once it is
+    // localized to a string it must not retrigger a different ringing string.
+    final localized = pitches.any((p) => p.onset >= .38 && p.confidence >= .48);
+    if (localized) {
+      _globalAttackAt = null;
+    } else if (attack && pastCooldown) {
+      _globalAttackAt = time;
+    }
+    if (attack && pastCooldown) _lastWrong = null;
+    final candidates = _collectCandidates(
+      midi,
+      confidence,
+      pitches,
+      polyphonic: polyphonic,
+      primaryOnset: attack && pastCooldown && !_sawPolyphonicInput
+          ? math.max(.45, attackStrength)
+          : 0,
+    );
+    _pitchStreak.removeWhere((m, _) => !candidates.containsKey(m));
+    if (candidates.isEmpty) {
+      _resetWrongStreak();
       return;
     }
-
-    var unmatchedIndex = -1;
-    for (var i = 0; i < current.notes.length; i++) {
-      if (current.notes[i].midi == pitch && !matchedNoteIndices.contains(i)) {
-        unmatchedIndex = i;
-        break;
+    for (final c in candidates.values) {
+      _pitchStreak[c.midi] = (_pitchStreak[c.midi] ?? 0) + 1;
+      _ringingPitches[c.midi] = time;
+      if (c.onset >= .38 && pastCooldown) {
+        _pendingPitchAttackAt[c.midi] = time;
       }
     }
-    if (unmatchedIndex != -1) {
-      matchedNoteIndices.add(unmatchedIndex);
-      matched.add(pitch);
-      _lastWrong = null;
-      correct++;
+
+    final frame = _PitchFrame(
+      time: time,
+      candidates: candidates,
+      chroma: chroma,
+      polyphonic: polyphonic,
+      pastCooldown: pastCooldown,
+      globalAttack: pastCooldown && _recent(_globalAttackAt, time, 150),
+    );
+
+    final hits = _matchEvent(current, matchedNoteIndices, frame);
+    if (hits.isNotEmpty) {
+      _consumeAttack(current, hits, time);
+      matchedNoteIndices.addAll(hits);
+      matched.addAll(hits.map((i) => current.notes[i].midi));
+      correct += _credits(current, hits);
       feedback = 'Верно';
       if (mode == PracticeMode.wait &&
-          matchedNoteIndices.length >= current.notes.length) {
-        _advance();
+          matchedNoteIndices.length == current.notes.length) {
+        _advance(triggeredAt: time, activeAtAdvance: candidates.keys.toSet());
       } else {
         notifyListeners();
       }
-    } else if (!matched.contains(pitch) && pitch != _lastWrong) {
+      return;
+    }
+    if (mode == PracticeMode.rhythm &&
+        (_rescueLateHit(frame) || _captureEarlyHit(frame))) {
+      return;
+    }
+    if (current.notes.isNotEmpty) _checkWrongPitch(midi, confidence, frame);
+  }
+
+  void _observeQuiet(DateTime time) {
+    _quietSince ??= time;
+    _pitchStreak.clear();
+    _resetWrongStreak();
+    if (time.difference(_quietSince!).inMilliseconds < 90) return;
+    _stepCarryoverPitches.clear();
+    _stepCarryoverPitchClasses.clear();
+    _ringingPitches.clear();
+    _pendingPitchAttackAt.clear();
+    _globalAttackAt = null;
+    _lastWrong = null;
+  }
+
+  Map<int, PitchCandidate> _collectCandidates(
+    double? midi,
+    double confidence,
+    List<PitchCandidate> pitches, {
+    required bool polyphonic,
+    required double primaryOnset,
+  }) {
+    final result = <int, PitchCandidate>{};
+    if (midi != null && midi.isFinite && confidence.isFinite) {
+      final rounded = midi.round();
+      final cents = (midi - rounded) * 100;
+      final chord = _wholeChord(current);
+      final minConfidence = polyphonic ? .54 : (chord ? .60 : .78);
+      final maxCents = polyphonic ? 48.5 : (chord ? 48 : 45);
+      if (confidence >= minConfidence && cents.abs() <= maxCents) {
+        result[rounded] = PitchCandidate(
+          midi: rounded,
+          cents: cents,
+          confidence: confidence,
+          onset: primaryOnset,
+        );
+      }
+    }
+    for (final p in pitches) {
+      if (!p.confidence.isFinite ||
+          !p.cents.isFinite ||
+          !p.onset.isFinite ||
+          p.confidence < .48 ||
+          p.cents.abs() > 49) {
+        continue;
+      }
+      final existing = result[p.midi];
+      result[p.midi] = existing == null
+          ? p
+          : PitchCandidate(
+              midi: p.midi,
+              cents: p.cents,
+              confidence: math.max(existing.confidence, p.confidence),
+              onset: math.max(existing.onset, p.onset),
+            );
+    }
+    return result;
+  }
+
+  bool _recent(DateTime? at, DateTime now, int limitMs) =>
+      at != null &&
+      !at.isAfter(now) &&
+      now.difference(at).inMilliseconds <= limitMs;
+
+  bool _hasPitchAttack(int midi, _PitchFrame frame) =>
+      frame.pastCooldown &&
+      _recent(_pendingPitchAttackAt[midi], frame.time, 145);
+
+  // Two voices a fifth apart can make the monophonic estimator report
+  // their common fundamental. Keep a real, independently plucked bass.
+  bool _isSharedSubharmonic(int midi, _PitchFrame frame) =>
+      frame.candidates.containsKey(midi + 12) &&
+      frame.candidates.containsKey(midi + 19) &&
+      (frame.candidates[midi]?.onset ?? 0) < .38 &&
+      !_hasPitchAttack(midi, frame);
+
+  bool _isFresh(PitchCandidate c, _PitchFrame frame) {
+    if (_isSharedSubharmonic(c.midi, frame)) return false;
+    if (!_stepCarryoverPitches.contains(c.midi)) {
+      // A strum can reveal additional strings over the next few hops.
+      return !_lastHitWasChord || !_recent(_lastAcceptedAt, frame.time, 59);
+    }
+    // The global transient of another string can precede its own pitch by
+    // several hops. Require a localized attack where HarmonicAnalyzer can
+    // provide one (MIDI 35...96), and preserve the wider monophonic range.
+    final canLocalize = _sawPolyphonicInput && c.midi >= 35 && c.midi <= 96;
+    return _hasPitchAttack(c.midi, frame) ||
+        (!canLocalize && frame.globalAttack && c.confidence >= .66);
+  }
+
+  bool _wholeChord(TabEvent event) =>
+      event.notes.length > 1 && !arpeggiateChords;
+
+  int _credits(TabEvent event, Set<int> hits) =>
+      _wholeChord(event) ? 1 : hits.length;
+
+  Set<int> _matchEvent(TabEvent event, Set<int> credited, _PitchFrame frame) {
+    if (credited.length == event.notes.length) return const {};
+    if (_wholeChord(event)) {
+      if (!_matchesChord(event, frame)) return const {};
+      return {for (var i = 0; i < event.notes.length; i++) i};
+    }
+
+    final hits = <int>{};
+    final consumed = <int>{};
+    for (var i = 0; i < event.notes.length; i++) {
+      if (credited.contains(i)) continue;
+      final midi = event.notes[i].midi;
+      final c = frame.candidates[midi];
+      // The same sounding pitch on two strings needs two separate plucks.
+      if (c == null || !consumed.add(midi)) continue;
+      final stable =
+          (_pitchStreak[midi] ?? 0) >= 2 ||
+          (frame.polyphonic && c.confidence >= .76 && c.onset >= .44);
+      if (stable && _isFresh(c, frame)) hits.add(i);
+    }
+    return hits;
+  }
+
+  bool _matchesChord(TabEvent event, _PitchFrame frame) {
+    final targets = {for (final n in event.notes) n.midi};
+    final classes = {for (final m in targets) m % 12};
+    if (!_sawPolyphonicInput) {
+      // Older input sources only report a single dominant pitch.
+      return frame.candidates.values.any(
+        (c) =>
+            (_pitchStreak[c.midi] ?? 0) >= 2 &&
+            _isFresh(c, frame) &&
+            (targets.contains(c.midi) ||
+                (event.notes.length >= 3 && classes.contains(c.midi % 12))),
+      );
+    }
+
+    if (!frame.pastCooldown) return false;
+    final exact = targets.where(frame.candidates.containsKey).toSet();
+    if (exact.isEmpty) return false;
+    final distinctClasses = {for (final m in exact) m % 12};
+    final enoughExact =
+        exact.length >= math.min(2, targets.length) &&
+        distinctClasses.length >= math.min(2, classes.length);
+    if (!enoughExact) {
+      // Chroma can corroborate an octave substitution in a larger chord.
+      // It also contains overtones, so it cannot supply a missing voice.
+      if (event.notes.length < 3 ||
+          classes.length < 2 ||
+          frame.chroma.length != 12) {
+        return false;
+      }
+      final confirmedClasses = {
+        for (final m in frame.candidates.keys)
+          if (classes.contains(m % 12) && frame.chroma[m % 12] >= .40) m % 12,
+      };
+      if (confirmedClasses.length < 2) return false;
+    }
+    return frame.globalAttack ||
+        exact.any(
+          (m) =>
+              _hasPitchAttack(m, frame) ||
+              (!_stepCarryoverPitches.contains(m) &&
+                  !_stepCarryoverPitchClasses.contains(m % 12) &&
+                  (_pitchStreak[m] ?? 0) >= 2),
+        );
+  }
+
+  void _consumeAttack(TabEvent event, Set<int> hits, DateTime time) {
+    for (final i in hits) {
+      _stepCarryoverPitches.add(event.notes[i].midi);
+    }
+    _lastAcceptedAt = time;
+    _lastHitWasChord = _wholeChord(event);
+    _globalAttackAt = null;
+    _pendingPitchAttackAt.clear();
+    _lastWrong = null;
+    _resetWrongStreak();
+  }
+
+  bool _rescueLateHit(_PitchFrame frame) {
+    final miss = _recentMiss;
+    if (miss == null || !_recent(miss.boundary, frame.time, 70)) return false;
+    final hits = _matchEvent(miss.event, miss.credited, frame);
+    if (hits.isEmpty) return false;
+    miss.credited.addAll(hits);
+    if (miss.credited.length == miss.event.notes.length) _recentMiss = null;
+    _consumeAttack(miss.event, hits, frame.time);
+    final credits = _credits(miss.event, hits);
+    mistakes = math.max(0, mistakes - credits);
+    if (!miss.wrapped) {
+      _loopPassMistakes = math.max(0, _loopPassMistakes - credits);
+    }
+    correct += credits;
+    feedback = 'Верно';
+    notifyListeners();
+    return true;
+  }
+
+  bool _captureEarlyHit(_PitchFrame frame) {
+    if (!_stepWatch.isRunning) return false;
+    final nextIndex = _nextRhythmIndex();
+    if (nextIndex == null) return false;
+    final hitCurrent = matchedNoteIndices.length == current.notes.length;
+    // At fast subdivisions the anticipation window must not span the
+    // entire current beat.
+    final earlyMs = math.min(
+      hitCurrent ? 130 : 95,
+      _stepTotalBeats * 30000 / tempo,
+    );
+    final remaining = _stepTimerDuration - _elapsedInStep(frame.time);
+    if (remaining.inMicroseconds / 1000 > earlyMs) return false;
+    final next = score.events[nextIndex];
+    final hits = _matchEvent(next, _preMatchedNextIndices, frame);
+    if (hits.isEmpty) return false;
+    _preMatchedNextIndices.addAll(hits);
+    _consumeAttack(next, hits, frame.time);
+    return true;
+  }
+
+  void _resetWrongStreak() {
+    _wrongStreakPitch = null;
+    _wrongStreakCount = 0;
+  }
+
+  void _checkWrongPitch(double? midi, double confidence, _PitchFrame frame) {
+    if (midi == null ||
+        !midi.isFinite ||
+        !confidence.isFinite ||
+        confidence < .80 ||
+        (midi - midi.round()).abs() > .45) {
+      _resetWrongStreak();
+      return;
+    }
+    final pitch = midi.round();
+    final isAttack = frame.globalAttack || _hasPitchAttack(pitch, frame);
+    final ignoreOctave = _wholeChord(current) && current.notes.length >= 3;
+    final isTarget = current.notes.any(
+      (n) =>
+          n.midi == pitch ||
+          ((ignoreOctave || frame.candidates.containsKey(n.midi)) &&
+              n.midi % 12 == pitch % 12),
+    );
+    if (isTarget ||
+        _isSharedSubharmonic(pitch, frame) ||
+        (_stepCarryoverPitches.contains(pitch) && !isAttack)) {
+      _resetWrongStreak();
+      return;
+    }
+
+    if (_wrongStreakPitch == pitch) {
+      _wrongStreakCount++;
+    } else {
+      _wrongStreakPitch = pitch;
+      _wrongStreakCount = 1;
+    }
+    final neededFrames = frame.polyphonic ? 4 : 2;
+    if (_wrongStreakCount >= neededFrames &&
+        (!frame.polyphonic || isAttack) &&
+        pitch != _lastWrong) {
       _lastWrong = pitch;
+      _globalAttackAt = null;
       mistakes++;
       _loopPassMistakes++;
       feedback = 'Попробуйте ещё раз';

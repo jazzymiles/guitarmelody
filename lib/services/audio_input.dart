@@ -52,6 +52,28 @@ class AudioInputDevice {
 }
 
 @immutable
+class PitchCandidate {
+  const PitchCandidate({
+    required this.midi,
+    this.cents = 0,
+    required this.confidence,
+    this.onset = 0,
+  });
+
+  final int midi;
+  final double cents;
+  final double confidence;
+  final double onset;
+
+  factory PitchCandidate.fromMap(Map<dynamic, dynamic> value) => PitchCandidate(
+    midi: (value['midi'] as num).toInt(),
+    cents: (value['cents'] as num?)?.toDouble() ?? 0,
+    confidence: (value['confidence'] as num?)?.toDouble() ?? 0,
+    onset: (value['onset'] as num?)?.toDouble() ?? 0,
+  );
+}
+
+@immutable
 class PitchReading {
   const PitchReading({
     this.frequency,
@@ -61,7 +83,11 @@ class PitchReading {
     required this.peak,
     required this.confidence,
     this.attack = false,
+    this.attackStrength = 0,
     this.timestamp = 0,
+    this.supportsPolyphony = false,
+    this.pitches = const [],
+    this.chroma = const [],
   });
   final double? frequency;
   final double? midi;
@@ -70,27 +96,61 @@ class PitchReading {
   final double peak;
   final double confidence;
 
-  /// A new attack, estimated from an increase in input energy.
+  /// A new attack, estimated from spectral flux and harmonic energy rise.
   final bool attack;
 
-  /// Monotonic native timestamp in seconds.
+  /// Normalized onset strength in `0.0 .. 1.0`.
+  final double attackStrength;
+
+  /// Monotonic native stream timestamp in seconds.
   final double timestamp;
+
+  /// True even while the native analyzer is waiting for stable pitches.
+  final bool supportsPolyphony;
+
+  /// Active polyphonic pitch candidates extracted via harmonic salience.
+  final List<PitchCandidate> pitches;
+
+  /// 12-bin normalized harmonic chromagram (`C = 0 .. B = 11`).
+  final List<double> chroma;
 
   String get noteName {
     if (midi == null) return '—';
     return midiNoteName(midi!.round());
   }
 
-  factory PitchReading.fromMap(Map<dynamic, dynamic> value) => PitchReading(
-    frequency: (value['frequency'] as num?)?.toDouble(),
-    midi: (value['midi'] as num?)?.toDouble(),
-    cents: (value['cents'] as num?)?.toDouble(),
-    rms: (value['rms'] as num?)?.toDouble() ?? 0,
-    peak: (value['peak'] as num?)?.toDouble() ?? 0,
-    confidence: (value['confidence'] as num?)?.toDouble() ?? 0,
-    attack: value['attack'] == true,
-    timestamp: (value['timestamp'] as num?)?.toDouble() ?? 0,
-  );
+  factory PitchReading.fromMap(Map<dynamic, dynamic> value) {
+    final rawPitches = value['pitches'];
+    final parsedPitches = rawPitches is List
+        ? rawPitches
+              .whereType<Map<dynamic, dynamic>>()
+              .map(PitchCandidate.fromMap)
+              .toList(growable: false)
+        : const <PitchCandidate>[];
+    final rawChroma = value['chroma'];
+    final parsedChroma = rawChroma is List && rawChroma.length == 12
+        ? rawChroma
+              .map((e) => (e as num?)?.toDouble() ?? 0.0)
+              .toList(growable: false)
+        : const <double>[];
+    final isAttack = value['attack'] == true;
+    return PitchReading(
+      frequency: (value['frequency'] as num?)?.toDouble(),
+      midi: (value['midi'] as num?)?.toDouble(),
+      cents: (value['cents'] as num?)?.toDouble(),
+      rms: (value['rms'] as num?)?.toDouble() ?? 0,
+      peak: (value['peak'] as num?)?.toDouble() ?? 0,
+      confidence: (value['confidence'] as num?)?.toDouble() ?? 0,
+      attack: isAttack,
+      attackStrength:
+          (value['attackStrength'] as num?)?.toDouble() ??
+          (isAttack ? 0.65 : 0.0),
+      timestamp: (value['timestamp'] as num?)?.toDouble() ?? 0,
+      supportsPolyphony: value['supportsPolyphony'] == true,
+      pitches: parsedPitches,
+      chroma: parsedChroma,
+    );
+  }
 }
 
 /// Live audio stays on the computer; only pitch/level readings cross the bridge.
@@ -154,41 +214,43 @@ class AudioInput extends ChangeNotifier {
     _notify();
   }
 
+  void _onInputEvent(dynamic event) {
+    if (_disposed || event is! Map<dynamic, dynamic>) return;
+    if (event['error'] != null || event['stopped'] == true) {
+      _inputEnded(event['error']?.toString());
+    } else if (isRunning) {
+      reading = PitchReading.fromMap(event);
+      _notify();
+    }
+  }
+
+  void _inputEnded(String? message) {
+    if (_disposed || (!isRunning && !isStarting)) return;
+    error = message;
+    // The event channel may close while the method channel is still waiting
+    // for microphone access. Invalidate the start on both sides of the bridge.
+    unawaited(stop());
+  }
+
   Future<void> start({String? deviceId, int channel = 0}) async {
+    if (_disposed) return;
     final generation = ++_generation;
     isStarting = true;
     isRunning = false;
     error = null;
     reading = null;
     _notify();
+    if (generation != _generation) return;
     _subscription ??= _events.receiveBroadcastStream().listen(
-      (dynamic event) {
-        if (_disposed || event is! Map<dynamic, dynamic>) return;
-        if (event['error'] != null) {
-          error = event['error'].toString();
-          isRunning = false;
-          reading = null;
-        } else if (event['stopped'] == true) {
-          isRunning = false;
-          reading = null;
-        } else if (isRunning) {
-          reading = PitchReading.fromMap(event);
-        }
-        _notify();
-      },
-      onError: (Object value) {
-        if (_disposed) return;
-        error = value is PlatformException ? value.message : value.toString();
-        isRunning = false;
-        reading = null;
-        _notify();
-      },
+      _onInputEvent,
+      onError: (Object value) => _inputEnded(
+        value is PlatformException
+            ? value.message ?? value.code
+            : value.toString(),
+      ),
       onDone: () {
         _subscription = null;
-        if (_disposed) return;
-        isRunning = false;
-        reading = null;
-        _notify();
+        _inputEnded('Поток аудиовхода завершён. Подключите гитару заново.');
       },
     );
     try {
@@ -210,21 +272,25 @@ class AudioInput extends ChangeNotifier {
       error = 'Аудиовход доступен в приложении для macOS.';
       isRunning = false;
     } finally {
-      if (generation == _generation) isStarting = false;
-      _notify();
+      if (generation == _generation) {
+        isStarting = false;
+        _notify();
+      }
     }
   }
 
   Future<void> stop() async {
-    ++_generation;
+    final generation = ++_generation;
     isRunning = false;
     isStarting = false;
     reading = null;
     _notify();
+    if (generation != _generation) return;
     try {
       await _methods.invokeMethod<void>('stop');
     } on PlatformException catch (e) {
-      error = e.message;
+      if (_disposed || generation != _generation) return;
+      error ??= e.message;
       _notify();
     } on MissingPluginException {
       // Allows the screen and its controls to run without the macOS host.

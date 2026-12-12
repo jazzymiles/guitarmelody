@@ -1,7 +1,7 @@
 name: guitarmelody
 description: Guitar practice with tablature and live audio input for macOS.
 publish_to: none
-version: 0.2.0+5
+version: 0.3.0+6
 
 environment:
   sdk: ^3.8.0

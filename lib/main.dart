@@ -42,6 +42,9 @@ class GuitarMelodyAppState extends State<GuitarMelodyApp>
   final appKey = GlobalKey<NavigatorState>();
   final _workspaceFocus = FocusNode(debugLabel: 'workspace');
   int _activeDialogs = 0;
+  Color? _cachedThemeAccent;
+  ThemeData? _cachedLightTheme;
+  ThemeData? _cachedDarkTheme;
 
   PracticeController get practice => studio.practice;
   AudioInput get audio => studio.audio;
@@ -114,7 +117,7 @@ class GuitarMelodyAppState extends State<GuitarMelodyApp>
       final files = await FilePicker.pickFiles(
         type: FileType.custom,
         allowedExtensions: TabImporter.supportedExtensions,
-        withData: true,
+        withData: false,
       );
       if (files == null || !mounted) return;
       final file = files.files.single;
@@ -232,7 +235,7 @@ class GuitarMelodyAppState extends State<GuitarMelodyApp>
       final picked = await FilePicker.pickFiles(
         type: FileType.custom,
         allowedExtensions: const ['sf2', 'dls'],
-        withData: true,
+        withData: false,
       );
       if (picked == null || !mounted) return;
       final file = picked.files.single;
@@ -620,218 +623,310 @@ class GuitarMelodyAppState extends State<GuitarMelodyApp>
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge([studio, practice]),
-      builder: (context, _) => MaterialApp(
-        navigatorKey: appKey,
-        title: 'GuitarMelody',
-        debugShowCheckedModeBanner: false,
-        theme: studioTheme(Brightness.light, studio.accent),
-        darkTheme: studioTheme(Brightness.dark, studio.accent),
-        themeMode: studio.theme,
-        locale: const Locale('ru'),
-        supportedLocales: const [Locale('ru')],
-        localizationsDelegates: GlobalMaterialLocalizations.delegates,
-        home: Builder(
-          builder: (context) {
-            final compact = MediaQuery.sizeOf(context).width < 1080;
-            final canOpenModal = _activeDialogs == 0;
-            final content = Shortcuts(
-              shortcuts: const {
-                SingleActivator(LogicalKeyboardKey.keyO, meta: true):
-                    _OpenIntent(),
-                SingleActivator(LogicalKeyboardKey.comma, meta: true):
-                    _SettingsIntent(),
-                SingleActivator(LogicalKeyboardKey.backslash, meta: true):
-                    _ToggleSidebarIntent(),
-                SingleActivator(LogicalKeyboardKey.space):
-                    _TogglePracticeIntent(),
-                SingleActivator(
-                  LogicalKeyboardKey.keyF,
-                  meta: true,
-                  shift: true,
-                ): _FocusModeIntent(),
-                SingleActivator(LogicalKeyboardKey.arrowRight):
-                    _SeekNextIntent(),
-                SingleActivator(LogicalKeyboardKey.arrowLeft):
-                    _SeekPreviousIntent(),
-              },
-              child: Actions(
-                actions: {
-                  _OpenIntent: _GuardedAction<_OpenIntent>(
-                    enabled: () => canOpenModal && !studio.importing,
-                    onInvoke: _open,
-                  ),
-                  _SettingsIntent: _GuardedAction<_SettingsIntent>(
-                    enabled: () => canOpenModal,
-                    onInvoke: () => _settings(context),
-                  ),
-                  _ToggleSidebarIntent: _GuardedAction<_ToggleSidebarIntent>(
-                    enabled: () =>
-                        canOpenModal &&
-                        !studio.focus &&
-                        !studio.tuner &&
-                        !compact,
-                    onInvoke: studio.toggleSidebar,
-                  ),
-                  _TogglePracticeIntent: _GuardedAction<_TogglePracticeIntent>(
-                    enabled: () => _canControlPractice,
-                    onInvoke: () => unawaited(practice.toggle()),
-                  ),
-                  _FocusModeIntent: _GuardedAction<_FocusModeIntent>(
-                    enabled: () => canOpenModal,
-                    onInvoke: () => studio.toggleFocus(fromShortcut: true),
-                  ),
-                  _SeekNextIntent: _GuardedAction<_SeekNextIntent>(
-                    enabled: () => _canControlPractice,
-                    onInvoke: () => practice.seek(practice.index + 1),
-                  ),
-                  _SeekPreviousIntent: _GuardedAction<_SeekPreviousIntent>(
-                    enabled: () => _canControlPractice,
-                    onInvoke: () => practice.seek(practice.index - 1),
-                  ),
+      listenable: studio,
+      builder: (context, _) {
+        if (_cachedThemeAccent != studio.accent ||
+            _cachedLightTheme == null ||
+            _cachedDarkTheme == null) {
+          _cachedThemeAccent = studio.accent;
+          _cachedLightTheme = studioTheme(Brightness.light, studio.accent);
+          _cachedDarkTheme = studioTheme(Brightness.dark, studio.accent);
+        }
+        return MaterialApp(
+          navigatorKey: appKey,
+          title: 'GuitarMelody',
+          debugShowCheckedModeBanner: false,
+          theme: _cachedLightTheme,
+          darkTheme: _cachedDarkTheme,
+          themeMode: studio.theme,
+          locale: const Locale('ru'),
+          supportedLocales: const [Locale('ru')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          home: ListenableBuilder(
+            listenable: practice,
+            builder: (context, _) {
+              final compact = MediaQuery.sizeOf(context).width < 1080;
+              final canOpenModal = _activeDialogs == 0;
+              final showGlobalImportBanner =
+                  (studio.importError != null || studio.importing) &&
+                  (studio.chordCatalogOpen ||
+                      studio.tuner ||
+                      studio.visibleLibrary.isEmpty);
+              final content = Shortcuts(
+                shortcuts: const {
+                  SingleActivator(LogicalKeyboardKey.keyO, meta: true):
+                      _OpenIntent(),
+                  SingleActivator(LogicalKeyboardKey.comma, meta: true):
+                      _SettingsIntent(),
+                  SingleActivator(LogicalKeyboardKey.backslash, meta: true):
+                      _ToggleSidebarIntent(),
+                  SingleActivator(LogicalKeyboardKey.space):
+                      _TogglePracticeIntent(),
+                  SingleActivator(
+                    LogicalKeyboardKey.keyF,
+                    meta: true,
+                    shift: true,
+                  ): _FocusModeIntent(),
+                  SingleActivator(LogicalKeyboardKey.arrowRight):
+                      _SeekNextIntent(),
+                  SingleActivator(LogicalKeyboardKey.arrowLeft):
+                      _SeekPreviousIntent(),
                 },
-                child: Focus(
-                  focusNode: _workspaceFocus,
-                  autofocus: true,
-                  child: Scaffold(
-                    body: Stack(
-                      children: [
-                        if (studio.chordCatalogOpen)
-                          Positioned.fill(
-                            child: ChordCatalogView(
-                              accent: studio.accent,
-                              onPlayChord: _auditionVoicing,
-                              onClose: () {
-                                studio.setChordCatalog(false);
-                                _workspaceFocus.requestFocus();
-                              },
-                            ),
-                          )
-                        else
-                          Column(
-                          children: [
-                            if (!studio.focus)
-                              StudioHeader(
-                                tunerActive: studio.tuner,
-                                chordCatalogActive: studio.chordCatalogOpen,
-                                importing: studio.importing,
-                                sidebarVisible: studio.sidebarVisible,
-                                compactLayout: compact,
-                                accent: studio.accent,
-                                audio: audio,
-                                practice: practice,
-                                onToggleSidebar: () {
-                                  _workspaceFocus.requestFocus();
-                                  if (compact) {
-                                    unawaited(_pickScore(context));
-                                  } else {
-                                    studio.toggleSidebar();
-                                  }
-                                },
-                                onSelectPractice: () {
-                                  _workspaceFocus.requestFocus();
-                                  studio.setTuner(false);
-                                },
-                                onSelectTuner: () {
-                                  _workspaceFocus.requestFocus();
-                                  studio.setTuner(true);
-                                },
-                                onToggleChordCatalog: () {
-                                  _workspaceFocus.requestFocus();
-                                  studio.toggleChordCatalog();
-                                },
-                                onOpenFile: _open,
-                                onOpenSettings: (section) =>
-                                    _settings(context, section: section),
-                                onPreferenceChanged: studio.scheduleSave,
-                                onOpenTempoDialog: () =>
-                                    unawaited(_openTempoDialog(context)),
-                              ),
-                            Expanded(
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                child: Actions(
+                  actions: {
+                    _OpenIntent: _GuardedAction<_OpenIntent>(
+                      enabled: () => canOpenModal && !studio.importing,
+                      onInvoke: _open,
+                    ),
+                    _SettingsIntent: _GuardedAction<_SettingsIntent>(
+                      enabled: () => canOpenModal,
+                      onInvoke: () => _settings(context),
+                    ),
+                    _ToggleSidebarIntent: _GuardedAction<_ToggleSidebarIntent>(
+                      enabled: () =>
+                          canOpenModal &&
+                          !studio.focus &&
+                          !studio.tuner &&
+                          !compact,
+                      onInvoke: studio.toggleSidebar,
+                    ),
+                    _TogglePracticeIntent:
+                        _GuardedAction<_TogglePracticeIntent>(
+                          enabled: () => _canControlPractice,
+                          onInvoke: () => unawaited(practice.toggle()),
+                        ),
+                    _FocusModeIntent: _GuardedAction<_FocusModeIntent>(
+                      enabled: () => canOpenModal,
+                      onInvoke: () => studio.toggleFocus(fromShortcut: true),
+                    ),
+                    _SeekNextIntent: _GuardedAction<_SeekNextIntent>(
+                      enabled: () => _canControlPractice,
+                      onInvoke: () => practice.seek(practice.index + 1),
+                    ),
+                    _SeekPreviousIntent: _GuardedAction<_SeekPreviousIntent>(
+                      enabled: () => _canControlPractice,
+                      onInvoke: () => practice.seek(practice.index - 1),
+                    ),
+                  },
+                  child: Focus(
+                    focusNode: _workspaceFocus,
+                    autofocus: true,
+                    child: Scaffold(
+                      body: Stack(
+                        children: [
+                          if (studio.chordCatalogOpen)
+                            Positioned.fill(
+                              child: Column(
                                 children: [
-                                  if (!studio.focus &&
-                                      !studio.tuner &&
-                                      studio.sidebarVisible &&
-                                      !compact)
-                                    Container(
-                                      width: 248,
-                                      decoration: BoxDecoration(
-                                        border: Border(
-                                          right: BorderSide(
-                                            color: StudioColors(context).line,
-                                          ),
-                                        ),
-                                      ),
-                                      child: LibraryPanel(
-                                        scores: studio.visibleLibrary,
-                                        selectedId: practice.score.id,
-                                        onSelected: _selectScore,
-                                        onRename: _renameScore,
-                                        onRemove: _removeScore,
-                                        onImport: _open,
-                                      ),
-                                    ),
+                                  if (showGlobalImportBanner)
+                                    _GlobalImportStatusBanner(studio: studio),
                                   Expanded(
-                                    child: studio.tuner
-                                        ? TunerView(
-                                            audio: audio,
-                                            practice: practice,
-                                            accent: studio.accent,
-                                            onOpenSettings: (section) =>
-                                                _settings(
-                                                  context,
-                                                  section: section,
-                                                ),
-                                          )
-                                        : PracticeWorkspace(
-                                            studio: studio,
-                                            onOpenFile: _open,
-                                            onPickScore: () =>
-                                                _pickScore(context),
-                                            onOpenSettings: (section) =>
-                                                _settings(
-                                                  context,
-                                                  section: section,
-                                                ),
-                                            onSeekFromStaff: (target) {
-                                              _workspaceFocus.requestFocus();
-                                              practice.seek(target);
-                                            },
-                                            onOpenLoopDialog: () => unawaited(
-                                              _openLoopDialog(context),
-                                            ),
-                                          ),
+                                    child: ChordCatalogView(
+                                      accent: studio.accent,
+                                      audio: audio,
+                                      onOpenSettings: (section) =>
+                                          _settings(context, section: section),
+                                      onPlayChord: _auditionVoicing,
+                                      onClose: () {
+                                        studio.setChordCatalog(false);
+                                        _workspaceFocus.requestFocus();
+                                      },
+                                    ),
                                   ),
                                 ],
                               ),
+                            )
+                          else
+                            Column(
+                              children: [
+                                if (!studio.focus)
+                                  StudioHeader(
+                                    tunerActive: studio.tuner,
+                                    chordCatalogActive: studio.chordCatalogOpen,
+                                    importing: studio.importing,
+                                    sidebarVisible: studio.sidebarVisible,
+                                    compactLayout: compact,
+                                    accent: studio.accent,
+                                    audio: audio,
+                                    practice: practice,
+                                    onToggleSidebar: () {
+                                      _workspaceFocus.requestFocus();
+                                      if (compact) {
+                                        unawaited(_pickScore(context));
+                                      } else {
+                                        studio.toggleSidebar();
+                                      }
+                                    },
+                                    onSelectPractice: () {
+                                      _workspaceFocus.requestFocus();
+                                      studio.setTuner(false);
+                                    },
+                                    onSelectTuner: () {
+                                      _workspaceFocus.requestFocus();
+                                      studio.setTuner(true);
+                                    },
+                                    onToggleChordCatalog: () {
+                                      _workspaceFocus.requestFocus();
+                                      studio.toggleChordCatalog();
+                                    },
+                                    onOpenFile: _open,
+                                    onOpenSettings: (section) =>
+                                        _settings(context, section: section),
+                                    onPreferenceChanged: studio.scheduleSave,
+                                    onOpenTempoDialog: () =>
+                                        unawaited(_openTempoDialog(context)),
+                                  ),
+                                if (showGlobalImportBanner)
+                                  _GlobalImportStatusBanner(studio: studio),
+                                Expanded(
+                                  child: Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      if (!studio.focus &&
+                                          !studio.tuner &&
+                                          studio.sidebarVisible &&
+                                          !compact)
+                                        Container(
+                                          width: 248,
+                                          decoration: BoxDecoration(
+                                            border: Border(
+                                              right: BorderSide(
+                                                color: StudioColors(
+                                                  context,
+                                                ).line,
+                                              ),
+                                            ),
+                                          ),
+                                          child: LibraryPanel(
+                                            scores: studio.visibleLibrary,
+                                            selectedId: practice.score.id,
+                                            onSelected: _selectScore,
+                                            onRename: _renameScore,
+                                            onRemove: _removeScore,
+                                            onImport: _open,
+                                          ),
+                                        ),
+                                      Expanded(
+                                        child: studio.tuner
+                                            ? TunerView(
+                                                audio: audio,
+                                                practice: practice,
+                                                accent: studio.accent,
+                                                onOpenSettings: (section) =>
+                                                    _settings(
+                                                      context,
+                                                      section: section,
+                                                    ),
+                                              )
+                                            : PracticeWorkspace(
+                                                studio: studio,
+                                                onOpenFile: _open,
+                                                onPickScore: () =>
+                                                    _pickScore(context),
+                                                onOpenSettings: (section) =>
+                                                    _settings(
+                                                      context,
+                                                      section: section,
+                                                    ),
+                                                onSeekFromStaff: (target) {
+                                                  _workspaceFocus
+                                                      .requestFocus();
+                                                  practice.seek(target);
+                                                },
+                                                onOpenLoopDialog: () =>
+                                                    unawaited(
+                                                      _openLoopDialog(context),
+                                                    ),
+                                              ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                StudioStatusBar(
+                                  audio: audio,
+                                  practice: practice,
+                                  tunerActive: studio.tuner,
+                                  onOpenSettings: (section) =>
+                                      _settings(context, section: section),
+                                ),
+                              ],
                             ),
-                            StudioStatusBar(
-                              audio: audio,
-                              practice: practice,
-                              onOpenSettings: (section) =>
-                                  _settings(context, section: section),
-                            ),
-                          ],
-                        ),
-                        if (studio.dragActive)
-                          _FileDropOverlay(accent: studio.accent),
-                      ],
+                          if (studio.dragActive)
+                            _FileDropOverlay(accent: studio.accent),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
-            );
-            if (defaultTargetPlatform == TargetPlatform.macOS) {
-              return PlatformMenuBar(
-                menus: _buildMacMenus(context),
-                child: content,
               );
-            }
-            return content;
-          },
-        ),
+              if (defaultTargetPlatform == TargetPlatform.macOS) {
+                return PlatformMenuBar(
+                  menus: _buildMacMenus(context),
+                  child: content,
+                );
+              }
+              return content;
+            },
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _GlobalImportStatusBanner extends StatelessWidget {
+  const _GlobalImportStatusBanner({required this.studio});
+
+  final StudioController studio;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: scheme.errorContainer,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (studio.importing) const LinearProgressIndicator(minHeight: 3),
+          if (studio.importError != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 6, 10, 6),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.error_outline_rounded,
+                    size: 17,
+                    color: scheme.onErrorContainer,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      studio.importError!,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: scheme.onErrorContainer,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Закрыть',
+                    onPressed: () => studio.setImportError(null),
+                    style: IconButton.styleFrom(
+                      minimumSize: const Size(28, 28),
+                      padding: EdgeInsets.zero,
+                    ),
+                    icon: Icon(
+                      Icons.close_rounded,
+                      size: 15,
+                      color: scheme.onErrorContainer,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
       ),
     );
   }

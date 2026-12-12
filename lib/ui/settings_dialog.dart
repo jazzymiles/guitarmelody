@@ -221,8 +221,7 @@ class _StudioSettingsState extends State<_StudioSettings> {
                                     switch (section) {
                                       SettingsSection.input =>
                                         'Подключение гитары',
-                                      SettingsSection.playback =>
-                                        'Звук и ритм',
+                                      SettingsSection.playback => 'Звук и ритм',
                                       SettingsSection.appearance =>
                                         'Внешний вид',
                                     },
@@ -279,8 +278,10 @@ class _StudioSettingsState extends State<_StudioSettings> {
                           child: switch (section) {
                             SettingsSection.input => _input(context, c),
                             SettingsSection.playback => _playback(context, c),
-                            SettingsSection.appearance =>
-                              _appearance(context, c),
+                            SettingsSection.appearance => _appearance(
+                              context,
+                              c,
+                            ),
                           },
                         ),
                       ),
@@ -435,8 +436,12 @@ class _StudioSettingsState extends State<_StudioSettings> {
                 children: [
                   _StudioSelectButton<String>(
                     width: 210,
-                    enabled: !audio.isStarting && !refreshing && audio.devices.isNotEmpty,
-                    currentLabel: selected?.name ??
+                    enabled:
+                        !audio.isStarting &&
+                        !refreshing &&
+                        audio.devices.isNotEmpty,
+                    currentLabel:
+                        selected?.name ??
                         (refreshing ? 'Поиск устройств…' : 'Нет устройств'),
                     items: [
                       for (final device in audio.devices)
@@ -562,7 +567,7 @@ class _StudioSettingsState extends State<_StudioSettings> {
               _SettingsSwitchRow(
                 title: 'Проверять аккорды по одной ноте (перебором)',
                 subtitle:
-                    'По умолчанию выключено: аккорды засчитываются целиком при обычной игре боем',
+                    'Выключено: аккорд проверяется целиком боем по основным тонам созвучия. Включите для поочерёдной проверки каждой струны.',
                 value: arpeggiateChords,
                 onChanged: (value) {
                   setState(() => arpeggiateChords = value);
@@ -582,8 +587,8 @@ class _StudioSettingsState extends State<_StudioSettings> {
         audio.availablePlaybackSounds.contains(audio.playbackSound)
         ? audio.playbackSound
         : PlaybackSound.acoustic;
-    final activeLabel = activeSound == PlaybackSound.custom &&
-            audio.customSoundFontName != null
+    final activeLabel =
+        activeSound == PlaybackSound.custom && audio.customSoundFontName != null
         ? 'Свой SoundFont: ${audio.customSoundFontName}'
         : activeSound.label;
 
@@ -609,7 +614,8 @@ class _StudioSettingsState extends State<_StudioSettings> {
                   for (final sound in audio.availablePlaybackSounds)
                     (
                       value: sound,
-                      label: sound == PlaybackSound.custom &&
+                      label:
+                          sound == PlaybackSound.custom &&
                               audio.customSoundFontName != null
                           ? 'Свой SoundFont: ${audio.customSoundFontName}'
                           : sound.label,
@@ -653,7 +659,8 @@ class _StudioSettingsState extends State<_StudioSettings> {
               Divider(height: 1, indent: 14, endIndent: 14, color: c.line),
               _SettingsRow(
                 title: 'Внешний банк (.sf2)',
-                subtitle: audio.customSoundFontName ??
+                subtitle:
+                    audio.customSoundFontName ??
                     'Подключите собственный гитарный SoundFont',
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -873,37 +880,42 @@ class _SidebarNavItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = StudioColors(context);
-    return Material(
-      color: selected ? c.paper : Colors.transparent,
-      borderRadius: BorderRadius.circular(9),
-      elevation: selected && !c.dark ? 0.5 : 0,
-      shadowColor: Colors.black26,
-      child: InkWell(
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      child: Material(
+        color: selected ? c.paper : Colors.transparent,
         borderRadius: BorderRadius.circular(9),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-          child: Row(
-            children: [
-              Icon(
-                icon,
-                size: 17,
-                color: selected ? c.accentText(accent) : c.muted,
-              ),
-              const SizedBox(width: 9),
-              Expanded(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                    color: selected ? c.ink : c.muted,
+        elevation: selected && !c.dark ? 0.5 : 0,
+        shadowColor: Colors.black26,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(9),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+            child: Row(
+              children: [
+                Icon(
+                  icon,
+                  size: 17,
+                  color: selected ? c.accentText(accent) : c.muted,
+                ),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                      color: selected ? c.ink : c.muted,
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -1162,20 +1174,25 @@ class _ThemeSegmentPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = StudioColors(context);
-    return Material(
-      color: selected ? c.tint : Colors.transparent,
-      borderRadius: BorderRadius.circular(7),
-      child: InkWell(
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      child: Material(
+        color: selected ? c.tint : Colors.transparent,
         borderRadius: BorderRadius.circular(7),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-              color: selected ? c.accentText(accent) : c.muted,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(7),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                color: selected ? c.accentText(accent) : c.muted,
+              ),
             ),
           ),
         ),

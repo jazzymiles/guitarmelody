@@ -8,6 +8,18 @@ import 'tab_importer.dart';
 export 'abc_importer.dart';
 export 'fretboard_mapper.dart';
 
+class _RawTickNote {
+  const _RawTickNote({
+    required this.startTick,
+    required this.durationTicks,
+    required this.midi,
+  });
+
+  final int startTick;
+  final int durationTicks;
+  final int midi;
+}
+
 /// Binary Standard MIDI File (`.mid` / `.midi`) importer.
 class MidiTabImporter {
   static TabScore parse(Uint8List bytes, {required String filename}) {
@@ -22,26 +34,48 @@ class MidiTabImporter {
     final headerLen = data.getUint32(4);
     final trackCount = data.getUint16(10);
     final division = data.getInt16(12);
-    final double ticksPerQuarter;
-    if (division > 0) {
-      ticksPerQuarter = division.toDouble();
+    if (division == 0) {
+      throw const FormatException('Некорректное деление времени MIDI (0).');
+    }
+
+    final isSmpte = division < 0;
+    double smpteTicksPerSec = 0;
+    double ppqn = 480;
+    if (!isSmpte) {
+      ppqn = division.toDouble();
     } else {
-      final fps = -(division >> 8);
+      final rawFps = -((division >> 8).toSigned(8));
       final ticksPerFrame = division & 0xFF;
-      final ticksPerSec = fps * ticksPerFrame;
-      ticksPerQuarter = ticksPerSec > 0 ? ticksPerSec / 2.0 : 480.0;
+      final fps = rawFps == 29 ? 29.97 : rawFps.toDouble();
+      smpteTicksPerSec = fps * ticksPerFrame;
+      if (smpteTicksPerSec <= 0) {
+        throw const FormatException('Некорректный формат SMPTE в MIDI-файле.');
+      }
     }
 
     var pos = 8 + headerLen;
-    var bpm = 110;
+    // Standard MIDI File 1.0 specification default tempo: 120 BPM (500,000 us/QN).
+    var bpm = 120;
     var tempoFound = false;
+    var ignoredTempoChange = false;
     var beatsPerBar = 4;
     var beatUnit = 4;
     var meterFound = false;
 
+    // Conservative tick ceiling before tempo conversion to reject 0x0FFFFFFF delta bombs early.
+    final maxAllowedTick = isSmpte
+        ? (smpteTicksPerSec * 36000)
+              .ceil() // max 10 hours
+        : (ppqn * FretboardMapper.maxTimelineBeats).ceil();
+
     final parsedTracks =
         <
-          ({String name, int program, bool isGuitar, List<RawTimedNote> notes})
+          ({
+            String name,
+            int program,
+            bool isGuitar,
+            List<_RawTickNote> tickNotes,
+          })
         >[];
 
     for (var t = 0; t < trackCount && pos + 8 <= bytes.length; t++) {
@@ -60,9 +94,8 @@ class MidiTabImporter {
       var runningStatus = 0;
       String? trackName;
       var program = -1;
-      final activeStarts =
-          <int, int>{}; // key: (channel << 8) | pitch -> startTick
-      final notesByChannel = <int, List<RawTimedNote>>{};
+      final activeStarts = <int, int>{}; // (channel << 8) | pitch -> startTick
+      final notesByChannel = <int, List<_RawTickNote>>{};
       final programByChannel = <int, int>{};
 
       int readVarLen() {
@@ -76,7 +109,13 @@ class MidiTabImporter {
       }
 
       while (cursor < end) {
-        tick += readVarLen();
+        final delta = readVarLen();
+        if (delta < 0 || tick + delta > maxAllowedTick) {
+          throw const FormatException(
+            'Слишком длинная временная шкала в MIDI-файле (превышен лимит тактов).',
+          );
+        }
+        tick += delta;
         if (cursor >= end) break;
         var status = bytes[cursor];
         if (status < 0x80) {
@@ -103,19 +142,24 @@ class MidiTabImporter {
           if (metaType == 0x03 && actualLen > 0) {
             final decoded = _decodeMidiText(bytes.sublist(cursor, metaEnd));
             if (decoded.isNotEmpty) trackName ??= decoded;
-          } else if (metaType == 0x51 && actualLen == 3 && !tempoFound) {
+          } else if (metaType == 0x51 && actualLen == 3) {
             final usPerQuarter =
                 (bytes[cursor] << 16) |
                 (bytes[cursor + 1] << 8) |
                 bytes[cursor + 2];
             if (usPerQuarter > 0) {
-              bpm = (60000000 / usPerQuarter).round().clamp(20, 300);
-              tempoFound = true;
+              final nextBpm = (60000000 / usPerQuarter).round().clamp(20, 300);
+              if (!tempoFound) {
+                bpm = nextBpm;
+                tempoFound = true;
+              } else if ((nextBpm - bpm).abs() >= 1) {
+                ignoredTempoChange = true;
+              }
             }
           } else if (metaType == 0x58 && actualLen >= 2 && !meterFound) {
             final num = bytes[cursor];
             final denPow = bytes[cursor + 1];
-            if (num > 0 && denPow <= 5) {
+            if (num > 0 && num <= 32 && denPow <= 5) {
               beatsPerBar = num;
               beatUnit = 1 << denPow;
               meterFound = true;
@@ -132,7 +176,6 @@ class MidiTabImporter {
         }
 
         if (status >= 0xF1) {
-          // System Common (0xF1..0xF6) and System Real-Time (0xF8..0xFE)
           if (status == 0xF1 || status == 0xF3) {
             if (cursor < end) cursor++;
           } else if (status == 0xF2) {
@@ -166,23 +209,35 @@ class MidiTabImporter {
         } else if (high == 0x80 || (high == 0x90 && d2 == 0)) {
           final startTick = activeStarts.remove(key);
           if (startTick != null && tick >= startTick) {
-            final beat = startTick / ticksPerQuarter;
-            final dur = math.max(0.125, (tick - startTick) / ticksPerQuarter);
             notesByChannel
                 .putIfAbsent(channel, () => [])
-                .add(RawTimedNote(beat: beat, duration: dur, midi: d1));
+                .add(
+                  _RawTickNote(
+                    startTick: startTick,
+                    durationTicks: tick - startTick,
+                    midi: d1,
+                  ),
+                );
           }
         }
       }
 
       // Close any notes left hanging at track end
+      final defaultHangTicks = isSmpte
+          ? (smpteTicksPerSec * 0.25).round()
+          : (ppqn * 0.5).round();
       for (final entry in activeStarts.entries) {
         final ch = entry.key >> 8;
         final pitch = entry.key & 0xFF;
-        final beat = entry.value / ticksPerQuarter;
         notesByChannel
             .putIfAbsent(ch, () => [])
-            .add(RawTimedNote(beat: beat, duration: 0.5, midi: pitch));
+            .add(
+              _RawTickNote(
+                startTick: entry.value,
+                durationTicks: math.max(1, defaultHangTicks),
+                midi: pitch,
+              ),
+            );
       }
 
       if (notesByChannel.length <= 1) {
@@ -195,7 +250,7 @@ class MidiTabImporter {
                 : _gmProgramLabel(program, parsedTracks.length + 1),
             program: program,
             isGuitar: isGuitar,
-            notes: allNotes,
+            tickNotes: allNotes,
           ));
         }
       } else {
@@ -207,7 +262,7 @@ class MidiTabImporter {
             name: _gmProgramLabel(chProg, ch + 1),
             program: chProg,
             isGuitar: isGuitar,
-            notes: notesByChannel[ch]!,
+            tickNotes: notesByChannel[ch]!,
           ));
         }
       }
@@ -219,7 +274,11 @@ class MidiTabImporter {
       throw const FormatException('В MIDI-файле не найдены мелодические ноты.');
     }
 
-    // Prioritize guitar tracks first, keeping original relative order.
+    // Convert ticks -> quarter-beats using finalized BPM:
+    // For SMPTE, real time in seconds is (ticks / smpteTicksPerSec), which maps
+    // consistently to quarter-beats at `bpm` via `seconds * bpm / 60.0`!
+    final ticksPerQuarter = isSmpte ? (smpteTicksPerSec * 60.0 / bpm) : ppqn;
+
     final indexed =
         [
           for (var i = 0; i < parsedTracks.length; i++)
@@ -233,8 +292,19 @@ class MidiTabImporter {
     final seenNames = <String, int>{};
     for (var i = 0; i < indexed.length; i++) {
       final item = indexed[i].t;
+      final timedNotes = <RawTimedNote>[];
+      for (final tn in item.tickNotes) {
+        final beat = tn.startTick / ticksPerQuarter;
+        final dur = math.max(0.0625, tn.durationTicks / ticksPerQuarter);
+        if (beat > FretboardMapper.maxTimelineBeats) {
+          throw const FormatException(
+            'Слишком длинная временная шкала в MIDI-файле (превышен лимит тактов).',
+          );
+        }
+        timedNotes.add(RawTimedNote(beat: beat, duration: dur, midi: tn.midi));
+      }
       final mapped = FretboardMapper.mapNotesToTab(
-        item.notes,
+        timedNotes,
         beatsPerBar: beatsPerBar,
         beatUnit: beatUnit,
       );
@@ -250,6 +320,8 @@ class MidiTabImporter {
           events: mapped.events,
           warnings: [
             'Импортировано из MIDI: табулатура построена автоматически.',
+            if (ignoredTempoChange)
+              'В MIDI-файле есть смены темпа; используется начальный темп.',
             ...mapped.warnings,
           ],
         ),

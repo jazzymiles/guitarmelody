@@ -3,7 +3,11 @@ import 'package:flutter/services.dart';
 
 import '../models/chord_catalog.dart';
 import '../models/chord_diagram.dart';
+import '../services/audio_input.dart';
+import '../services/practice_controller.dart';
 import 'palette.dart';
+import 'settings_dialog.dart';
+import 'transport_bar.dart';
 
 /// Bottom wide chord deck displaying chords detected in the active score,
 /// with occurrence counts, prev/next score navigation, and one-click audition.
@@ -268,10 +272,7 @@ class _ScoreChordCard extends StatelessWidget {
                       ),
                       const SizedBox(height: 6),
                       Expanded(
-                        child: ChordDiagramCanvas(
-                          chord: chord,
-                          accent: accent,
-                        ),
+                        child: ChordDiagramCanvas(chord: chord, accent: accent),
                       ),
                     ],
                   ),
@@ -335,11 +336,15 @@ class ChordCatalogView extends StatefulWidget {
     required this.accent,
     required this.onPlayChord,
     required this.onClose,
+    this.audio,
+    this.onOpenSettings,
   });
 
   final Color accent;
   final ValueChanged<ChordVoicing> onPlayChord;
   final VoidCallback onClose;
+  final AudioInput? audio;
+  final ValueChanged<SettingsSection>? onOpenSettings;
 
   @override
   State<ChordCatalogView> createState() => _ChordCatalogViewState();
@@ -377,6 +382,9 @@ class _ChordCatalogViewState extends State<ChordCatalogView> {
   Widget build(BuildContext context) {
     final c = StudioColors(context);
     final entries = _filteredEntries;
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final width = MediaQuery.sizeOf(context).width;
+    final stackedHeader = textScale > 1.35 && width < 1100;
     final hasFilters =
         _selectedRootPitchClass != null ||
         _selectedCategory != ChordCategory.all ||
@@ -401,126 +409,227 @@ class _ChordCatalogViewState extends State<ChordCatalogView> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Row(
-                            children: [
-                              Text(
-                                'Каталог аккордов',
-                                style: TextStyle(
-                                  fontSize: 22,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: -0.5,
-                                  color: c.ink,
-                                ),
+                    if (widget.audio != null)
+                      ListenableBuilder(
+                        listenable: widget.audio!,
+                        builder: (context, _) {
+                          if (widget.audio!.playbackError == null) {
+                            return const SizedBox.shrink();
+                          }
+                          return AudioIssueBanner(
+                            audio: widget.audio!,
+                            practiceMode: PracticeMode.listen,
+                            onOpenSettings: widget.onOpenSettings ?? (_) {},
+                          );
+                        },
+                      ),
+                    if (stackedHeader) ...[
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Каталог аккордов (${entries.length})',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 20,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: -0.5,
+                                color: c.ink,
                               ),
-                              const SizedBox(width: 10),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 9,
-                                  vertical: 3,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: c.surfaceSubtle,
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: Text(
-                                  '${entries.length}',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                    color: c.muted,
-                                    fontFeatures: tabularFigures,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 14),
-                              Flexible(
-                                child: Text(
-                                  'Нажмите на карточку, чтобы услышать аккорд · листайте варианты аппликатур стрелками',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    color: c.muted,
-                                  ),
-                                ),
-                              ),
-                            ],
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 12),
-                        SizedBox(
-                          width: 280,
-                          height: 36,
-                          child: TextField(
-                            controller: _search,
-                            onChanged: (_) => setState(() {}),
-                            style: TextStyle(fontSize: 13, color: c.ink),
-                            decoration: InputDecoration(
-                              hintText: 'Поиск: Am, F#m7, Cmaj7, ля…',
-                              hintStyle: TextStyle(
-                                fontSize: 12.5,
-                                color: c.muted,
+                          const SizedBox(width: 10),
+                          TextButton.icon(
+                            onPressed: widget.onClose,
+                            style: TextButton.styleFrom(
+                              backgroundColor: c.surfaceSubtle,
+                              foregroundColor: c.ink,
+                              minimumSize: const Size(40, 36),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
                               ),
-                              prefixIcon: Icon(
-                                Icons.search_rounded,
-                                size: 18,
-                                color: c.muted,
-                              ),
-                              prefixIconConstraints: const BoxConstraints(
-                                minWidth: 36,
-                              ),
-                              suffixIcon: _search.text.isEmpty
-                                  ? null
-                                  : IconButton(
-                                      tooltip: 'Очистить поиск',
-                                      onPressed: () =>
-                                          setState(_search.clear),
-                                      icon: Icon(
-                                        Icons.close_rounded,
-                                        size: 16,
-                                        color: c.muted,
-                                      ),
-                                    ),
-                              filled: true,
-                              fillColor: c.surfaceSubtle,
-                              isDense: true,
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 9,
-                              ),
-                              border: OutlineInputBorder(
+                              shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(9),
-                                borderSide: BorderSide.none,
+                              ),
+                            ),
+                            icon: const Icon(Icons.close_rounded, size: 17),
+                            label: const Text(
+                              'Закрыть',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 10),
-                        TextButton.icon(
-                          onPressed: widget.onClose,
-                          style: TextButton.styleFrom(
-                            backgroundColor: c.surfaceSubtle,
-                            foregroundColor: c.ink,
-                            minimumSize: const Size(40, 36),
-                            padding: const EdgeInsets.symmetric(horizontal: 14),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(9),
-                            ),
-                          ),
-                          icon: const Icon(Icons.close_rounded, size: 17),
-                          label: const Text(
-                            'Закрыть',
-                            style: TextStyle(
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        height: 38 * textScale.clamp(1.0, 1.35),
+                        child: TextField(
+                          controller: _search,
+                          onChanged: (_) => setState(() {}),
+                          style: TextStyle(fontSize: 13, color: c.ink),
+                          decoration: InputDecoration(
+                            hintText: 'Поиск: Am, F#m7, Cmaj7, ля…',
+                            hintStyle: TextStyle(
                               fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
+                              color: c.muted,
+                            ),
+                            prefixIcon: Icon(
+                              Icons.search_rounded,
+                              size: 18,
+                              color: c.muted,
+                            ),
+                            suffixIcon: _search.text.isEmpty
+                                ? null
+                                : IconButton(
+                                    tooltip: 'Очистить поиск',
+                                    onPressed: () => setState(_search.clear),
+                                    icon: Icon(
+                                      Icons.close_rounded,
+                                      size: 16,
+                                      color: c.muted,
+                                    ),
+                                  ),
+                            filled: true,
+                            fillColor: c.surfaceSubtle,
+                            isDense: true,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 9,
+                            ),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(9),
+                              borderSide: BorderSide.none,
                             ),
                           ),
                         ),
-                      ],
-                    ),
+                      ),
+                    ] else
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Row(
+                              children: [
+                                Text(
+                                  'Каталог аккордов',
+                                  style: TextStyle(
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: -0.5,
+                                    color: c.ink,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 9,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: c.surfaceSubtle,
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Text(
+                                    '${entries.length}',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: c.muted,
+                                      fontFeatures: tabularFigures,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 14),
+                                Flexible(
+                                  child: Text(
+                                    'Нажмите на карточку, чтобы услышать аккорд · листайте варианты аппликатур стрелками',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      color: c.muted,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          SizedBox(
+                            width: 280,
+                            height: 36,
+                            child: TextField(
+                              controller: _search,
+                              onChanged: (_) => setState(() {}),
+                              style: TextStyle(fontSize: 13, color: c.ink),
+                              decoration: InputDecoration(
+                                hintText: 'Поиск: Am, F#m7, Cmaj7, ля…',
+                                hintStyle: TextStyle(
+                                  fontSize: 12.5,
+                                  color: c.muted,
+                                ),
+                                prefixIcon: Icon(
+                                  Icons.search_rounded,
+                                  size: 18,
+                                  color: c.muted,
+                                ),
+                                prefixIconConstraints: const BoxConstraints(
+                                  minWidth: 36,
+                                ),
+                                suffixIcon: _search.text.isEmpty
+                                    ? null
+                                    : IconButton(
+                                        tooltip: 'Очистить поиск',
+                                        onPressed: () =>
+                                            setState(_search.clear),
+                                        icon: Icon(
+                                          Icons.close_rounded,
+                                          size: 16,
+                                          color: c.muted,
+                                        ),
+                                      ),
+                                filled: true,
+                                fillColor: c.surfaceSubtle,
+                                isDense: true,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 9,
+                                ),
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(9),
+                                  borderSide: BorderSide.none,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          TextButton.icon(
+                            onPressed: widget.onClose,
+                            style: TextButton.styleFrom(
+                              backgroundColor: c.surfaceSubtle,
+                              foregroundColor: c.ink,
+                              minimumSize: const Size(40, 36),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(9),
+                              ),
+                            ),
+                            icon: const Icon(Icons.close_rounded, size: 17),
+                            label: const Text(
+                              'Закрыть',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     const SizedBox(height: 14),
                     // Root filter row
                     SingleChildScrollView(
@@ -576,7 +685,11 @@ class _ChordCatalogViewState extends State<ChordCatalogView> {
                             ),
                           ),
                           const SizedBox(width: 24),
-                          for (var i = 0; i < ChordCategory.values.length; i++) ...[
+                          for (
+                            var i = 0;
+                            i < ChordCategory.values.length;
+                            i++
+                          ) ...[
                             if (i > 0) const SizedBox(width: 5),
                             _FilterChipPill(
                               label: ChordCategory.values[i].label,
@@ -584,8 +697,8 @@ class _ChordCatalogViewState extends State<ChordCatalogView> {
                                   _selectedCategory == ChordCategory.values[i],
                               accent: widget.accent,
                               onTap: () => setState(
-                                () => _selectedCategory =
-                                    ChordCategory.values[i],
+                                () =>
+                                    _selectedCategory = ChordCategory.values[i],
                               ),
                             ),
                           ],
@@ -649,21 +762,22 @@ class _ChordCatalogViewState extends State<ChordCatalogView> {
                       )
                     : GridView.builder(
                         padding: const EdgeInsets.fromLTRB(24, 20, 24, 28),
-                        gridDelegate:
-                            const SliverGridDelegateWithMaxCrossAxisExtent(
-                              maxCrossAxisExtent: 224,
-                              mainAxisExtent: 266,
-                              mainAxisSpacing: 14,
-                              crossAxisSpacing: 14,
-                            ),
+                        gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                          maxCrossAxisExtent: 224 * textScale.clamp(1.0, 1.45),
+                          mainAxisExtent:
+                              266 + (textScale - 1.0).clamp(0.0, 1.2) * 86,
+                          mainAxisSpacing: 14,
+                          crossAxisSpacing: 14,
+                        ),
                         itemCount: entries.length,
                         itemBuilder: (context, index) {
                           final entry = entries[index];
                           final rawVar = _variantByChord[entry.name] ?? 0;
-                          final varIdx =
-                              rawVar % entry.variants.length;
+                          final varIdx = rawVar % entry.variants.length;
                           final voicing = entry.variants[varIdx];
-                          final highlighted = _lastPlayedName == entry.name;
+                          final highlighted =
+                              _lastPlayedName == entry.name &&
+                              widget.audio?.playbackError == null;
 
                           return _CatalogChordCard(
                             entry: entry,
@@ -747,80 +861,86 @@ class _CatalogChordCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Expanded(
-            child: Material(
-              color: Colors.transparent,
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(14),
-              ),
-              child: InkWell(
+            child: Semantics(
+              button: true,
+              label:
+                  'Прослушать ${entry.name}, вариант ${variantIndex + 1} из $variantCount. ${voicing.describeAccessibility()}',
+              child: Material(
+                color: Colors.transparent,
                 borderRadius: const BorderRadius.vertical(
                   top: Radius.circular(14),
                 ),
-                onTap: onPlay,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              entry.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: -0.4,
-                                color: highlighted
-                                    ? c.accentText(accent)
-                                    : c.ink,
+                child: InkWell(
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(14),
+                  ),
+                  onTap: onPlay,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                entry.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: -0.4,
+                                  color: highlighted
+                                      ? c.accentText(accent)
+                                      : c.ink,
+                                ),
                               ),
                             ),
-                          ),
-                          Container(
-                            width: 26,
-                            height: 26,
-                            decoration: BoxDecoration(
-                              color: highlighted
-                                  ? accent.withValues(alpha: 0.16)
-                                  : c.surfaceSubtle,
-                              borderRadius: BorderRadius.circular(7),
+                            Container(
+                              width: 26,
+                              height: 26,
+                              decoration: BoxDecoration(
+                                color: highlighted
+                                    ? accent.withValues(alpha: 0.16)
+                                    : c.surfaceSubtle,
+                                borderRadius: BorderRadius.circular(7),
+                              ),
+                              child: Icon(
+                                Icons.volume_up_rounded,
+                                size: 15,
+                                color: highlighted
+                                    ? c.accentText(accent)
+                                    : c.muted,
+                              ),
                             ),
-                            child: Icon(
-                              Icons.volume_up_rounded,
-                              size: 15,
-                              color: highlighted
-                                  ? c.accentText(accent)
-                                  : c.muted,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        voicing.variantLabel ?? entry.qualityLabel,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 11, color: c.muted),
-                      ),
-                      const SizedBox(height: 8),
-                      Expanded(
-                        child: ChordDiagramCanvas(
-                          chord: voicing,
-                          accent: accent,
+                          ],
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: 2),
+                        Text(
+                          voicing.variantLabel ?? entry.qualityLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 11, color: c.muted),
+                        ),
+                        const SizedBox(height: 8),
+                        Expanded(
+                          child: ChordDiagramCanvas(
+                            chord: voicing,
+                            accent: accent,
+                            excludeSemantics: true,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
           ),
           Container(
-            height: 36,
-            padding: const EdgeInsets.symmetric(horizontal: 4),
+            constraints: const BoxConstraints(minHeight: 36),
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
             decoration: BoxDecoration(
               color: c.surfaceSubtle.withValues(alpha: c.dark ? 0.55 : 0.65),
               borderRadius: const BorderRadius.vertical(
@@ -835,19 +955,17 @@ class _CatalogChordCard extends StatelessWidget {
                   onTap: onPrevVariant,
                 ),
                 Expanded(
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(
-                        'Вариант ${variantIndex + 1} / $variantCount',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: c.muted,
-                          fontFeatures: tabularFigures,
-                        ),
-                      ),
-                    ],
+                  child: Text(
+                    'Вариант ${variantIndex + 1} / $variantCount',
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: c.muted,
+                      fontFeatures: tabularFigures,
+                    ),
                   ),
                 ),
                 _StepArrowButton(
@@ -880,21 +998,26 @@ class _FilterChipPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = StudioColors(context);
-    return Material(
-      color: selected ? accent : c.surfaceSubtle,
-      borderRadius: BorderRadius.circular(8),
-      child: InkWell(
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      child: Material(
+        color: selected ? accent : c.surfaceSubtle,
         borderRadius: BorderRadius.circular(8),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-              color: selected ? readableForeground(accent) : c.ink,
-              fontFeatures: tabularFigures,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                color: selected ? readableForeground(accent) : c.ink,
+                fontFeatures: tabularFigures,
+              ),
             ),
           ),
         ),
@@ -943,21 +1066,29 @@ class ChordDiagramCanvas extends StatelessWidget {
     super.key,
     required this.chord,
     required this.accent,
+    this.excludeSemantics = false,
   });
 
   final ChordVoicing chord;
   final Color accent;
+  final bool excludeSemantics;
 
   @override
   Widget build(BuildContext context) {
-    return CustomPaint(
+    final noteScale = MediaQuery.textScalerOf(
+      context,
+    ).scale(1.0).clamp(1.0, 1.32);
+    final paint = CustomPaint(
       size: const Size(double.infinity, double.infinity),
       painter: _ChordGridPainter(
         chord: chord,
         colors: StudioColors(context),
         accent: accent,
+        noteScale: noteScale,
       ),
     );
+    if (excludeSemantics) return paint;
+    return Semantics(label: chord.describeAccessibility(), child: paint);
   }
 }
 
@@ -966,11 +1097,13 @@ class _ChordGridPainter extends CustomPainter {
     required this.chord,
     required this.colors,
     required this.accent,
+    this.noteScale = 1.0,
   });
 
   final ChordVoicing chord;
   final StudioColors colors;
   final Color accent;
+  final double noteScale;
 
   void _drawLabel(
     Canvas canvas,
@@ -985,7 +1118,7 @@ class _ChordGridPainter extends CustomPainter {
         text: text,
         style: TextStyle(
           fontFamily: '.AppleSystemUIFont',
-          fontSize: size,
+          fontSize: size * noteScale,
           fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
           color: color,
           fontFeatures: tabularFigures,
@@ -1034,7 +1167,7 @@ class _ChordGridPainter extends CustomPainter {
         Offset(left, top),
         Offset(right, top),
         Paint()
-          ..color = colors.line
+          ..color = colors.staffLine
           ..strokeWidth = 1,
       );
     }
@@ -1045,7 +1178,7 @@ class _ChordGridPainter extends CustomPainter {
         Offset(left, y),
         Offset(right, y),
         Paint()
-          ..color = colors.line
+          ..color = colors.staffLine.withValues(alpha: 0.78)
           ..strokeWidth = 1,
       );
     }
@@ -1056,7 +1189,7 @@ class _ChordGridPainter extends CustomPainter {
         Offset(x, top),
         Offset(x, bottom),
         Paint()
-          ..color = colors.muted.withValues(alpha: 0.48)
+          ..color = colors.staffLine
           ..strokeWidth = 0.85 + (5 - s) * 0.14,
       );
     }
@@ -1103,5 +1236,6 @@ class _ChordGridPainter extends CustomPainter {
   bool shouldRepaint(covariant _ChordGridPainter oldDelegate) =>
       oldDelegate.chord != chord ||
       oldDelegate.accent != accent ||
+      oldDelegate.noteScale != noteScale ||
       oldDelegate.colors.dark != colors.dark;
 }

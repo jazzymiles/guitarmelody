@@ -95,8 +95,6 @@ final class GuitarAudioBridge: NSObject, FlutterStreamHandler {
   private var captureEngine: AVAudioEngine?
   private var configurationObserver: NSObjectProtocol?
   private var deviceMonitor: Timer?
-  private var inputDeviceID: AudioDeviceID?
-  private var inputDeviceUID: String?
   private var generation = 0
   private let processingQueue = DispatchQueue(label: "guitarmelody.pitch", qos: .userInitiated)
   private lazy var playback = GuitarPlayback()
@@ -133,7 +131,7 @@ final class GuitarAudioBridge: NSObject, FlutterStreamHandler {
       let rawRequested = (args["deviceId"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
       let requested = (rawRequested?.isEmpty == false) ? rawRequested : nil
       let channel = args["channel"] as? Int ?? 0
-      generation += 1
+      stopCapture()
       let requestGeneration = generation
       func begin(_ allowed: Bool) {
         guard requestGeneration == self.generation else {
@@ -161,7 +159,6 @@ final class GuitarAudioBridge: NSObject, FlutterStreamHandler {
         begin(false)
       }
     case "stop":
-      generation += 1
       stopCapture()
       result(nil)
     case "setPlaybackSound":
@@ -219,7 +216,6 @@ final class GuitarAudioBridge: NSObject, FlutterStreamHandler {
   }
 
   private func startCapture(requestedID: String?, channel: Int, result: @escaping FlutterResult) {
-    stopCapture()
     let available = InputDevices.list()
     let resolved: InputDevice?
     if let requestedID {
@@ -266,7 +262,7 @@ final class GuitarAudioBridge: NSObject, FlutterStreamHandler {
     }
     let processor = PitchStreamProcessor(sampleRate: format.sampleRate)
     let requestGeneration = generation
-    input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
+    input.installTap(onBus: 0, bufferSize: 512, format: format) { [weak self, processor] buffer, _ in
       guard let self = self, let data = buffer.floatChannelData else { return }
       let count = Int(buffer.frameLength)
       guard count > 0, channel >= 0, channel < Int(buffer.format.channelCount) else { return }
@@ -277,11 +273,17 @@ final class GuitarAudioBridge: NSObject, FlutterStreamHandler {
       } else {
         samples = Array(UnsafeBufferPointer(start: data[channel], count: count))
       }
-      self.processingQueue.async { [weak self] in
-        guard let self = self, let value = processor.append(samples) else { return }
+      // The tap owns the processor. Discard its queued work on disconnect so
+      // a replacement input does not have to wait for stale FFTs to finish.
+      self.processingQueue.async { [weak self, weak processor] in
+        guard let processor = processor else { return }
+        let packets = processor.appendAll(samples)
+        guard !packets.isEmpty else { return }
         DispatchQueue.main.async { [weak self] in
           guard let self = self, self.generation == requestGeneration, self.captureEngine != nil else { return }
-          self.sink?(value)
+          for value in packets {
+            self.sink?(value)
+          }
         }
       }
     }
@@ -289,8 +291,6 @@ final class GuitarAudioBridge: NSObject, FlutterStreamHandler {
       engine.prepare()
       try engine.start()
       captureEngine = engine
-      inputDeviceID = id
-      inputDeviceUID = device.uid
       configurationObserver = NotificationCenter.default.addObserver(
         forName: .AVAudioEngineConfigurationChange,
         object: engine,
@@ -304,8 +304,8 @@ final class GuitarAudioBridge: NSObject, FlutterStreamHandler {
         }
       }
       deviceMonitor = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
-        guard let self = self, let selectedUID = self.inputDeviceUID else { return }
-        if !InputDevices.list().contains(where: { $0.uid == selectedUID }) {
+        guard let self = self, self.generation == requestGeneration else { return }
+        if !InputDevices.list().contains(where: { $0.uid == device.uid }) {
           self.stopCapture()
           self.sink?(["error": "Аудиоинтерфейс отключён. Подключите его и обновите список входов."])
         }
@@ -319,6 +319,9 @@ final class GuitarAudioBridge: NSObject, FlutterStreamHandler {
   }
 
   private func stopCapture() {
+    // Also invalidate a pending permission callback when Flutter cancels
+    // the event subscription before an engine has been created.
+    generation += 1
     deviceMonitor?.invalidate()
     deviceMonitor = nil
     if let observer = configurationObserver { NotificationCenter.default.removeObserver(observer) }
@@ -328,7 +331,5 @@ final class GuitarAudioBridge: NSObject, FlutterStreamHandler {
       engine.stop()
     }
     captureEngine = nil
-    inputDeviceID = nil
-    inputDeviceUID = nil
   }
 }

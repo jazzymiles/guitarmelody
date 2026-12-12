@@ -49,7 +49,7 @@ double _minimumBarWidth(List<TabEvent> events, double measureQuarterBeats) {
 
 class _TimelineGeometry {
   _TimelineGeometry(this.score, double viewportWidth) {
-    final totalBars = math.max(1, score.measureCount);
+    final totalBars = score.measureCount.clamp(1, 50000);
     final defaultBarW = math.max(176.0, (viewportWidth - 96) / 3.6);
     leadIn = math.max(64.0, viewportWidth * _playheadAnchorRatio);
 
@@ -74,8 +74,6 @@ class _TimelineGeometry {
       cursorX += w;
     }
     barLeft[totalBars] = cursorX;
-    tailOut = math.max(120.0, viewportWidth * (1.0 - _playheadAnchorRatio));
-    totalWidth = cursorX + tailOut;
 
     eventPositions = List<double>.filled(score.events.length, leadIn);
     for (var i = 0; i < score.events.length; i++) {
@@ -97,6 +95,13 @@ class _TimelineGeometry {
           ((event.beat - firstBeat) / duration).clamp(0.0, 1.0) * usable +
           duplicateOffset;
     }
+
+    final lastAnchorX = eventPositions.isEmpty ? cursorX : eventPositions.last;
+    totalWidth = math.max(
+      cursorX + 56.0,
+      lastAnchorX + viewportWidth * (1.0 - _playheadAnchorRatio),
+    );
+    tailOut = totalWidth - cursorX;
   }
 
   final TabScore score;
@@ -126,6 +131,102 @@ class _TimelineGeometry {
   }
 }
 
+class _ScrollbarMetrics {
+  const _ScrollbarMetrics({
+    required this.railTop,
+    required this.hitTop,
+    required this.trackLeft,
+    required this.trackRight,
+    required this.trackTop,
+    required this.trackHeight,
+    required this.thumbLeft,
+    required this.thumbWidth,
+    required this.maxScroll,
+  });
+
+  factory _ScrollbarMetrics.compute({
+    required _TimelineGeometry geo,
+    required double viewportWidth,
+    required double canvasHeight,
+    required double scrollOffset,
+    required bool emphasized,
+  }) {
+    const railHeight = 22.0;
+    final railTop = math.max(0.0, canvasHeight - railHeight);
+    final hitTop = math.max(0.0, canvasHeight - 26.0);
+    final trackHeight = emphasized ? 13.0 : 11.0;
+    final trackTop = railTop + (railHeight - trackHeight) / 2;
+    final trackLeft = _TabRibbonPainter.leftGutter + 8.0;
+    final trackRight = math.max(trackLeft + 48.0, viewportWidth - 12.0);
+    final trackWidth = trackRight - trackLeft;
+    final maxScroll = math.max(0.0, geo.totalWidth - viewportWidth);
+
+    final double thumbWidth;
+    final double thumbLeft;
+    if (maxScroll <= 0.5) {
+      thumbWidth = trackWidth;
+      thumbLeft = trackLeft;
+    } else {
+      final minThumb = math.min(64.0, trackWidth * 0.4);
+      thumbWidth = (viewportWidth / geo.totalWidth * trackWidth).clamp(
+        minThumb,
+        trackWidth,
+      );
+      final travel = math.max(0.0, trackWidth - thumbWidth);
+      final ratio = (scrollOffset / maxScroll).clamp(0.0, 1.0);
+      thumbLeft = trackLeft + ratio * travel;
+    }
+
+    return _ScrollbarMetrics(
+      railTop: railTop,
+      hitTop: hitTop,
+      trackLeft: trackLeft,
+      trackRight: trackRight,
+      trackTop: trackTop,
+      trackHeight: trackHeight,
+      thumbLeft: thumbLeft,
+      thumbWidth: thumbWidth,
+      maxScroll: maxScroll,
+    );
+  }
+
+  final double railTop;
+  final double hitTop;
+  final double trackLeft;
+  final double trackRight;
+  final double trackTop;
+  final double trackHeight;
+  final double thumbLeft;
+  final double thumbWidth;
+  final double maxScroll;
+
+  double get trackWidth => trackRight - trackLeft;
+  double get thumbTravel => math.max(0.0, trackWidth - thumbWidth);
+  bool get isScrollable => maxScroll > 0.5 && trackWidth > 40;
+
+  Rect get trackRect =>
+      Rect.fromLTWH(trackLeft, trackTop, trackWidth, trackHeight);
+  Rect get thumbRect =>
+      Rect.fromLTWH(thumbLeft, trackTop, thumbWidth, trackHeight);
+
+  bool containsHit(Offset pos) =>
+      pos.dy >= hitTop && pos.dx >= trackLeft - 10 && pos.dx <= trackRight + 10;
+
+  bool containsThumb(Offset pos) =>
+      containsHit(pos) &&
+      pos.dx >= thumbLeft - 4 &&
+      pos.dx <= thumbLeft + thumbWidth + 4;
+
+  double scrollOffsetForThumbLeft(double desiredThumbLeft) {
+    if (!isScrollable || thumbTravel <= 0.5) return 0.0;
+    final ratio = ((desiredThumbLeft - trackLeft) / thumbTravel).clamp(
+      0.0,
+      1.0,
+    );
+    return ratio * maxScroll;
+  }
+}
+
 enum _DragInteraction {
   none,
   panTab,
@@ -150,7 +251,7 @@ class TabStaff extends StatefulWidget {
     this.matchedIndices,
     this.showProgress = false,
     this.showChordHighlights = true,
-    this.height = 224,
+    this.height = 234,
   });
 
   final TabScore score;
@@ -185,6 +286,8 @@ class _TabStaffState extends State<TabStaff>
   _DragInteraction _dragMode = _DragInteraction.none;
   Offset? _pointerDownLocalPos;
   int _pointerButtons = 0;
+  bool _pointerStartedInScrollbar = false;
+  double _scrollbarGrabOffset = 0.0;
   double _panStartScroll = 0.0;
   double _panStartLocalX = 0.0;
   int _loopAnchorIndex = 0;
@@ -355,8 +458,11 @@ class _TabStaffState extends State<TabStaff>
     Offset currentPos,
     _TimelineGeometry geo,
     double viewportWidth,
+    double canvasHeight,
   ) {
-    if (_dragMode != _DragInteraction.none) return;
+    if (_dragMode != _DragInteraction.none || _pointerStartedInScrollbar) {
+      return;
+    }
     final origin = _pointerDownLocalPos ?? currentPos;
     final dx = currentPos.dx - origin.dx;
     final dy = currentPos.dy - origin.dy;
@@ -364,19 +470,12 @@ class _TabStaffState extends State<TabStaff>
 
     _glide.stop();
 
-    // Bottom scrollbar track allows direct drag-panning when score overflows.
-    final maxScroll = _maxScroll(geo, viewportWidth);
-    if (maxScroll > 0 && origin.dy >= widget.height - 14) {
-      _dragMode = _DragInteraction.panScrollbar;
-      _panStartScroll = _scrollOffset;
-      _panStartLocalX = origin.dx;
-      return;
-    }
-
     // Secondary/middle mouse button or Option-drag pans the tablature.
     final altPressed =
         (_pointerButtons & (kSecondaryMouseButton | kMiddleMouseButton)) != 0;
-    if (altPressed || widget.onLoopChanged == null || widget.score.events.isEmpty) {
+    if (altPressed ||
+        widget.onLoopChanged == null ||
+        widget.score.events.isEmpty) {
       _dragMode = _DragInteraction.panTab;
       _panStartScroll = _scrollOffset;
       _panStartLocalX = origin.dx;
@@ -385,7 +484,7 @@ class _TabStaffState extends State<TabStaff>
 
     // Grabbing existing A or B loop boundary handles anywhere along their vertical line.
     final bounds = _loopHandleWorldBounds(geo);
-    if (bounds != null) {
+    if (bounds != null && origin.dy < canvasHeight - 26) {
       final aScreenX = bounds.$1 - _scrollOffset;
       final bScreenX = bounds.$2 - _scrollOffset;
       if ((origin.dx - aScreenX).abs() <= 14) {
@@ -448,9 +547,40 @@ class _TabStaffState extends State<TabStaff>
           );
         }
 
+        final noteScale = MediaQuery.textScalerOf(
+          context,
+        ).scale(1.0).clamp(1.0, 1.42);
+        final scaledHeight = widget.height * (0.85 + 0.15 * noteScale);
+
+        final baseScrollbar = _ScrollbarMetrics.compute(
+          geo: geo,
+          viewportWidth: viewportWidth,
+          canvasHeight: scaledHeight,
+          scrollOffset: _scrollOffset,
+          emphasized: false,
+        );
+        final isDraggingScrollbar = _dragMode == _DragInteraction.panScrollbar;
+        final isHoveringScrollbar =
+            _hoverPos != null && baseScrollbar.containsHit(_hoverPos!);
+        final scrollbar = _ScrollbarMetrics.compute(
+          geo: geo,
+          viewportWidth: viewportWidth,
+          canvasHeight: scaledHeight,
+          scrollOffset: _scrollOffset,
+          emphasized: isDraggingScrollbar || isHoveringScrollbar,
+        );
+
         final loopBounds = _loopHandleWorldBounds(geo);
         var hoverCursor = SystemMouseCursors.basic;
-        if (_hoverPos != null && loopBounds != null) {
+        if (isDraggingScrollbar) {
+          hoverCursor = SystemMouseCursors.grabbing;
+        } else if (_hoverPos != null && scrollbar.containsHit(_hoverPos!)) {
+          hoverCursor = scrollbar.isScrollable
+              ? (scrollbar.containsThumb(_hoverPos!)
+                    ? SystemMouseCursors.grab
+                    : SystemMouseCursors.click)
+              : SystemMouseCursors.basic;
+        } else if (_hoverPos != null && loopBounds != null) {
           final aScreenX = loopBounds.$1 - _scrollOffset;
           final bScreenX = loopBounds.$2 - _scrollOffset;
           if ((_hoverPos!.dx - aScreenX).abs() <= 12 ||
@@ -474,20 +604,86 @@ class _TabStaffState extends State<TabStaff>
           matchedIndices: widget.matchedIndices,
           showProgress: widget.showProgress,
           showChordHighlights: widget.showChordHighlights,
+          scrollbar: scrollbar,
+          scrollbarHovered: isHoveringScrollbar,
+          scrollbarDragging: isDraggingScrollbar,
+          noteScale: noteScale,
         );
 
         return MouseRegion(
           cursor: hoverCursor,
           onHover: (e) {
-            if (_hoverPos == null || (_hoverPos! - e.localPosition).distance > 2) {
-              setState(() => _hoverPos = e.localPosition);
+            final next = e.localPosition;
+            final prevInBar =
+                _hoverPos != null && baseScrollbar.containsHit(_hoverPos!);
+            final nextInBar = baseScrollbar.containsHit(next);
+            if (_hoverPos == null ||
+                prevInBar != nextInBar ||
+                (_hoverPos! - next).distance > 2) {
+              setState(() => _hoverPos = next);
             }
           },
           onExit: (_) => setState(() => _hoverPos = null),
           child: Listener(
             onPointerDown: (event) {
-              _pointerDownLocalPos = event.localPosition;
+              final pos = event.localPosition;
+              _pointerDownLocalPos = pos;
               _pointerButtons = event.buttons;
+              _pointerStartedInScrollbar = scrollbar.containsHit(pos);
+              if (_pointerStartedInScrollbar &&
+                  (event.buttons == 0 ||
+                      (event.buttons & kPrimaryMouseButton) != 0)) {
+                _glide.stop();
+                if (scrollbar.isScrollable) {
+                  setState(() {
+                    _dragMode = _DragInteraction.panScrollbar;
+                    if (scrollbar.containsThumb(pos)) {
+                      _scrollbarGrabOffset = pos.dx - scrollbar.thumbLeft;
+                    } else {
+                      _scrollbarGrabOffset = scrollbar.thumbWidth / 2;
+                      _scrollOffset = scrollbar.scrollOffsetForThumbLeft(
+                        pos.dx - _scrollbarGrabOffset,
+                      );
+                    }
+                  });
+                }
+              }
+            },
+            onPointerMove: (event) {
+              if (_dragMode == _DragInteraction.panScrollbar) {
+                final activeBar = _ScrollbarMetrics.compute(
+                  geo: geo,
+                  viewportWidth: viewportWidth,
+                  canvasHeight: scaledHeight,
+                  scrollOffset: _scrollOffset,
+                  emphasized: true,
+                );
+                if (activeBar.isScrollable) {
+                  final nextOffset = activeBar.scrollOffsetForThumbLeft(
+                    event.localPosition.dx - _scrollbarGrabOffset,
+                  );
+                  if ((nextOffset - _scrollOffset).abs() > 0.05) {
+                    setState(() {
+                      _scrollOffset = nextOffset;
+                    });
+                  }
+                }
+              }
+            },
+            onPointerUp: (_) {
+              if (_dragMode == _DragInteraction.panScrollbar) {
+                setState(() {
+                  _dragMode = _DragInteraction.none;
+                });
+              }
+            },
+            onPointerCancel: (_) {
+              if (_dragMode == _DragInteraction.panScrollbar) {
+                setState(() {
+                  _dragMode = _DragInteraction.none;
+                });
+              }
+              _pointerStartedInScrollbar = false;
             },
             onPointerSignal: (signal) {
               if (signal is PointerScrollEvent) {
@@ -513,6 +709,11 @@ class _TabStaffState extends State<TabStaff>
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTapUp: (details) {
+                  if (_pointerStartedInScrollbar ||
+                      scrollbar.containsHit(details.localPosition)) {
+                    _pointerStartedInScrollbar = false;
+                    return;
+                  }
                   if (score.events.isEmpty) return;
                   final pos = details.localPosition;
                   // Clicking the × badge at the right end of an active A–B bar clears loop.
@@ -530,15 +731,33 @@ class _TabStaffState extends State<TabStaff>
                   widget.onSeek(geo.closestEventIndex(worldX));
                 },
                 onHorizontalDragStart: (details) {
+                  if (_pointerStartedInScrollbar ||
+                      _dragMode == _DragInteraction.panScrollbar) {
+                    return;
+                  }
                   final pos = details.localPosition;
                   _lastDragLocalPos = pos;
-                  _beginHorizontalDragIfReady(pos, geo, viewportWidth);
+                  _beginHorizontalDragIfReady(
+                    pos,
+                    geo,
+                    viewportWidth,
+                    scaledHeight,
+                  );
                 },
                 onHorizontalDragUpdate: (details) {
+                  if (_pointerStartedInScrollbar ||
+                      _dragMode == _DragInteraction.panScrollbar) {
+                    return;
+                  }
                   final pos = details.localPosition;
                   _lastDragLocalPos = pos;
                   if (_dragMode == _DragInteraction.none) {
-                    _beginHorizontalDragIfReady(pos, geo, viewportWidth);
+                    _beginHorizontalDragIfReady(
+                      pos,
+                      geo,
+                      viewportWidth,
+                      scaledHeight,
+                    );
                   }
                   if (_dragMode == _DragInteraction.panTab) {
                     final dx = pos.dx - _panStartLocalX;
@@ -548,19 +767,6 @@ class _TabStaffState extends State<TabStaff>
                         _maxScroll(geo, viewportWidth),
                       );
                     });
-                  } else if (_dragMode == _DragInteraction.panScrollbar) {
-                    final maxScroll = _maxScroll(geo, viewportWidth);
-                    if (maxScroll > 0) {
-                      final trackW = math.max(1.0, viewportWidth - 60.0);
-                      final dx = pos.dx - _panStartLocalX;
-                      setState(() {
-                        _scrollOffset =
-                            (_panStartScroll + (dx / trackW) * maxScroll).clamp(
-                              0.0,
-                              maxScroll,
-                            );
-                      });
-                    }
                   } else if (_dragMode != _DragInteraction.none) {
                     _applyLoopDragAt(pos.dx, geo, viewportWidth);
                     _updateEdgeAutoScroll(geo, viewportWidth);
@@ -569,20 +775,26 @@ class _TabStaffState extends State<TabStaff>
                 onHorizontalDragEnd: (_) {
                   _edgeScrollTimer?.cancel();
                   _edgeScrollTimer = null;
-                  _dragMode = _DragInteraction.none;
+                  if (_dragMode != _DragInteraction.panScrollbar) {
+                    _dragMode = _DragInteraction.none;
+                  }
                   _pointerDownLocalPos = null;
                   _pointerButtons = 0;
+                  _pointerStartedInScrollbar = false;
                 },
                 onHorizontalDragCancel: () {
                   _edgeScrollTimer?.cancel();
                   _edgeScrollTimer = null;
-                  _dragMode = _DragInteraction.none;
+                  if (_dragMode != _DragInteraction.panScrollbar) {
+                    _dragMode = _DragInteraction.none;
+                  }
                   _pointerDownLocalPos = null;
                   _pointerButtons = 0;
+                  _pointerStartedInScrollbar = false;
                 },
                 child: ClipRect(
                   child: CustomPaint(
-                    size: Size(viewportWidth, widget.height),
+                    size: Size(viewportWidth, scaledHeight),
                     painter: painter,
                   ),
                 ),
@@ -611,6 +823,10 @@ class _TabRibbonPainter extends CustomPainter {
     required this.matchedIndices,
     required this.showProgress,
     required this.showChordHighlights,
+    required this.scrollbar,
+    this.scrollbarHovered = false,
+    this.scrollbarDragging = false,
+    this.noteScale = 1.0,
   }) : matchedMask = _computeMatchedMask(
          score: score,
          index: index,
@@ -633,6 +849,10 @@ class _TabRibbonPainter extends CustomPainter {
   final Set<int>? matchedIndices;
   final bool showProgress;
   final bool showChordHighlights;
+  final _ScrollbarMetrics scrollbar;
+  final bool scrollbarHovered;
+  final bool scrollbarDragging;
+  final double noteScale;
   final int matchedMask;
 
   static const leftGutter = 44.0;
@@ -680,7 +900,7 @@ class _TabRibbonPainter extends CustomPainter {
         style: TextStyle(
           fontFamily: '.AppleSystemUIFont',
           color: color,
-          fontSize: size,
+          fontSize: size * noteScale,
           fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
           fontFeatures: tabularFigures,
         ),
@@ -700,7 +920,7 @@ class _TabRibbonPainter extends CustomPainter {
     bool isActive,
   ) {
     if (event.notes.isEmpty) return;
-    final bottomY = topStringY + 5 * stringGap + 24;
+    final bottomY = topStringY + 5 * stringGap + 21.5;
     final isStrumChord = event.notes.length >= 3;
     var stroke = event.stroke;
     if (stroke == StrokeKind.none) {
@@ -856,15 +1076,15 @@ class _TabRibbonPainter extends CustomPainter {
       }
     }
 
-    // 3. Horizontal 6 guitar string lines
+    // 3. Horizontal 6 guitar string lines (WCAG >= 3:1 musical grid contrast)
     for (var s = 0; s < 6; s++) {
       final y = topStringY + s * stringGap;
       canvas.drawLine(
         Offset(leftGutter, y),
         Offset(size.width, y),
         Paint()
-          ..color = colors.line
-          ..strokeWidth = .85 + s * .14,
+          ..color = colors.staffLine
+          ..strokeWidth = .95 + s * .14,
       );
     }
 
@@ -886,8 +1106,8 @@ class _TabRibbonPainter extends CustomPainter {
           Offset(sx, topStringY - 4),
           Offset(sx, staffBottom + 4),
           Paint()
-            ..color = colors.line
-            ..strokeWidth = 1.1,
+            ..color = colors.staffLine
+            ..strokeWidth = 1.15,
         );
         if (b < geo.barWidths.length) {
           final labelX = sx + 14;
@@ -1071,26 +1291,78 @@ class _TabRibbonPainter extends CustomPainter {
       );
     }
 
-    // 7. Subtle horizontal scrollbar indicator when score exceeds viewport
-    if (geo.totalWidth > viewportWidth + 4) {
-      final trackLeft = leftGutter + 8.0;
-      final trackWidth = size.width - trackLeft - 12.0;
-      if (trackWidth > 40) {
-        final maxScroll = geo.totalWidth - viewportWidth;
-        final thumbW = (viewportWidth / geo.totalWidth * trackWidth).clamp(
-          28.0,
-          trackWidth,
-        );
-        final thumbX =
-            trackLeft +
-            (scrollOffset / maxScroll).clamp(0.0, 1.0) * (trackWidth - thumbW);
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(
-            Rect.fromLTWH(thumbX, size.height - 6, thumbW, 3),
-            const Radius.circular(2),
+    // 7. Always-visible, full-width horizontal tablature scrollbar rail
+    if (scrollbar.trackWidth > 40) {
+      canvas.drawRect(
+        Rect.fromLTWH(
+          0,
+          scrollbar.railTop,
+          size.width,
+          size.height - scrollbar.railTop,
+        ),
+        Paint()
+          ..color = colors.surfaceSubtle.withValues(
+            alpha: colors.dark ? 0.36 : 0.45,
           ),
-          Paint()..color = colors.muted.withValues(alpha: 0.25),
-        );
+      );
+      canvas.drawLine(
+        Offset(0, scrollbar.railTop),
+        Offset(size.width, scrollbar.railTop),
+        Paint()..color = colors.line.withValues(alpha: 0.75),
+      );
+
+      final trackRadius = Radius.circular(scrollbar.trackHeight / 2);
+      final trackRRect = RRect.fromRectAndRadius(
+        scrollbar.trackRect,
+        trackRadius,
+      );
+      canvas.drawRRect(
+        trackRRect,
+        Paint()
+          ..color = colors.surfaceSubtle.withValues(
+            alpha: colors.dark ? 0.92 : 0.95,
+          ),
+      );
+      canvas.drawRRect(
+        trackRRect,
+        Paint()
+          ..color = colors.line
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.0,
+      );
+
+      final thumbColor = !scrollbar.isScrollable
+          ? colors.staffLine.withValues(alpha: 0.35)
+          : scrollbarDragging
+          ? accent
+          : scrollbarHovered
+          ? colors.muted
+          : colors.staffLine.withValues(alpha: colors.dark ? 0.88 : 0.82);
+
+      final thumbRRect = RRect.fromRectAndRadius(
+        scrollbar.thumbRect,
+        trackRadius,
+      );
+      canvas.drawRRect(thumbRRect, Paint()..color = thumbColor);
+
+      if (scrollbar.isScrollable && scrollbar.thumbWidth >= 26) {
+        final gripColor =
+            (scrollbarDragging ? readableForeground(accent) : colors.paper)
+                .withValues(alpha: scrollbarDragging ? 0.78 : 0.72);
+        final gripPaint = Paint()
+          ..color = gripColor
+          ..strokeWidth = 1.35
+          ..strokeCap = StrokeCap.round;
+        final cx = scrollbar.thumbRect.center.dx;
+        final cy = scrollbar.thumbRect.center.dy;
+        final halfH = (scrollbar.trackHeight * 0.24).clamp(2.0, 3.4);
+        for (final dx in const [-3.6, 0.0, 3.6]) {
+          canvas.drawLine(
+            Offset(cx + dx, cy - halfH),
+            Offset(cx + dx, cy + halfH),
+            gripPaint,
+          );
+        }
       }
     }
   }
@@ -1108,6 +1380,9 @@ class _TabRibbonPainter extends CustomPainter {
       oldDelegate.loopBounds != loopBounds ||
       oldDelegate.matchedMask != matchedMask ||
       oldDelegate.showProgress != showProgress ||
+      oldDelegate.scrollbarHovered != scrollbarHovered ||
+      oldDelegate.scrollbarDragging != scrollbarDragging ||
+      oldDelegate.noteScale != noteScale ||
       oldDelegate.showChordHighlights != showChordHighlights;
 
   @override

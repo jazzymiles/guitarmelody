@@ -306,7 +306,9 @@ class PinnedTransportBar extends StatelessWidget {
                 ),
               LayoutBuilder(
                 builder: (context, constraints) {
-                  if (constraints.maxWidth >= 800) {
+                  final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+                  if (constraints.maxWidth >=
+                      800 * (textScale > 1.05 ? textScale : 1.0)) {
                     return Row(
                       children: [
                         modeSwitch,

@@ -58,6 +58,7 @@ class TabEvent {
     required this.measure,
     required this.notes,
     this.stroke = StrokeKind.none,
+    this.suggestedStroke = false,
     this.chordName,
   });
   final double beat;
@@ -65,6 +66,7 @@ class TabEvent {
   final int measure;
   final List<TabNote> notes;
   final StrokeKind stroke;
+  final bool suggestedStroke;
   final String? chordName;
 
   bool isNoteMatched(
@@ -85,6 +87,7 @@ class TabEvent {
     int? measure,
     List<TabNote>? notes,
     StrokeKind? stroke,
+    bool? suggestedStroke,
     String? chordName,
     bool clearChordName = false,
   }) => TabEvent(
@@ -93,6 +96,7 @@ class TabEvent {
     measure: measure ?? this.measure,
     notes: notes ?? this.notes,
     stroke: stroke ?? this.stroke,
+    suggestedStroke: suggestedStroke ?? this.suggestedStroke,
     chordName: clearChordName ? null : (chordName ?? this.chordName),
   );
 
@@ -102,6 +106,7 @@ class TabEvent {
     'measure': measure,
     'notes': notes.map((n) => n.toJson()).toList(),
     if (stroke != StrokeKind.none) 'stroke': stroke.name,
+    if (stroke != StrokeKind.none && suggestedStroke) 'suggestedStroke': true,
     if (chordName != null && chordName!.isNotEmpty) 'chordName': chordName,
   };
   factory TabEvent.fromJson(Map<String, dynamic> json) {
@@ -122,6 +127,7 @@ class TabEvent {
           )
           .toList(),
       stroke: parsedStroke,
+      suggestedStroke: json['suggestedStroke'] == true,
       chordName: json['chordName'] as String?,
     );
   }

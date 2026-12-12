@@ -528,6 +528,7 @@ class TabImporter {
     final merged = <double, TabEvent>{};
     final outOfRangeNotes = <String>{};
     var inferredPositions = false;
+    var adaptedStringCollision = false;
     var techniques = false;
     var tieWarning = false;
     final minOpenMidi = tuning.reduce(math.min);
@@ -655,12 +656,11 @@ class TabImporter {
               }
               if (candidates.isEmpty) {
                 outOfRangeNotes.add(midiNoteName(writtenMidi));
-                while (targetMidi < minOpenMidi) {
-                  targetMidi += 12;
-                }
-                while (targetMidi > maxOpenMidi + 24) {
-                  targetMidi -= 12;
-                }
+                targetMidi = FretboardMapper.fitPitchToRange(
+                  writtenMidi,
+                  minOpenMidi,
+                  maxOpenMidi + 24,
+                );
                 for (var s = 0; s < 6; s++) {
                   final f = targetMidi - tuning[s];
                   if (f >= 0 && f <= 24) candidates.add((s + 1, f));
@@ -673,10 +673,53 @@ class TabImporter {
               final available = candidates
                   .where((c) => !usedStrings.contains(c.$1))
                   .toList();
-              final pool = available.isNotEmpty ? available : candidates;
-              pool.sort((a, b) => a.$2.compareTo(b.$2));
-              string = pool.first.$1;
-              fret = pool.first.$2;
+              if (available.isNotEmpty) {
+                available.sort((a, b) => a.$2.compareTo(b.$2));
+                string = available.first.$1;
+                fret = available.first.$2;
+              } else {
+                // Re-solve the entire chord across all 6 strings so greedy earlier picks
+                // don't block a valid full voicing; if physically impossible (e.g. E2+F2),
+                // transpose the colliding note by an octave onto a free string.
+                final prevNotes = existing?.notes ?? const <TabNote>[];
+                final combinedMidis = <int>{
+                  ...prevNotes.map((n) => n.midi),
+                  targetMidi,
+                }.toList()..sort();
+                final solved = FretboardMapper.assignChordFingering(
+                  combinedMidis,
+                  tuning,
+                  2.0,
+                );
+                if (solved.length == combinedMidis.length) {
+                  merged[at] = TabEvent(
+                    beat: at,
+                    duration: math.max(duration, existing?.duration ?? 0),
+                    measure: mi + 1,
+                    notes: solved,
+                  );
+                  continue;
+                }
+                adaptedStringCollision = true;
+                int? altString;
+                int? altFret;
+                for (final shift in const [12, 24, -12]) {
+                  final shifted = targetMidi + shift;
+                  for (var s = 0; s < 6; s++) {
+                    if (usedStrings.contains(s + 1)) continue;
+                    final f = shifted - tuning[s];
+                    if (f >= 0 && f <= 24) {
+                      altString = s + 1;
+                      altFret = f;
+                      break;
+                    }
+                  }
+                  if (altString != null) break;
+                }
+                if (altString == null || altFret == null) continue;
+                string = altString;
+                fret = altFret;
+              }
             }
             final note = TabNote(
               string: string,
@@ -684,9 +727,13 @@ class TabImporter {
               midi: tuning[string - 1] + fret,
             );
             final notes = [...?existing?.notes];
-            if (!notes.any(
+            if (notes.any(
               (n) => n.string == note.string && n.fret == note.fret,
             )) {
+              // Exact duplicate string/fret in multi-voice staff: already present.
+            } else if (notes.any((n) => n.string == note.string)) {
+              adaptedStringCollision = true;
+            } else {
               notes.add(note);
             }
             merged[at] = TabEvent(
@@ -711,6 +758,11 @@ class TabImporter {
     if (inferredPositions) {
       warnings.add(
         'Для нот без номера струны аппликатура подобрана автоматически.',
+      );
+    }
+    if (adaptedStringCollision) {
+      warnings.add(
+        'Неисполнимое совпадение двух нот на одной струне адаптировано под шестиструнный гриф.',
       );
     }
     if (techniques) {
@@ -756,7 +808,12 @@ class TabImporter {
     final step = steps[_child(element, '${prefix}step')];
     final octave = int.tryParse(_child(element, '${prefix}octave'));
     final alter = double.tryParse(_child(element, '${prefix}alter')) ?? 0;
-    if (step == null || octave == null || alter != alter.roundToDouble()) {
+    if (octave == null || octave < 0 || octave > 9) {
+      throw const TabImportException(
+        'В MusicXML номер октавы должен быть от 0 до 9.',
+      );
+    }
+    if (step == null || !alter.isFinite || alter != alter.roundToDouble()) {
       throw const TabImportException(
         'Не поддерживается дробная высота ноты или повреждено описание строя.',
       );
@@ -926,10 +983,17 @@ class TabImporter {
     for (final event in events) {
       if (!event.beat.isFinite ||
           event.beat < 0 ||
+          event.beat > FretboardMapper.maxTimelineBeats ||
           !event.duration.isFinite ||
-          event.duration <= 0) {
-        throw const TabImportException('Некорректный ритм в файле.');
+          event.duration <= 0 ||
+          event.duration > 1024 ||
+          event.measure < 1 ||
+          event.measure > FretboardMapper.maxTimelineMeasures) {
+        throw const TabImportException(
+          'Некорректный ритм или слишком длинная временная шкала в файле.',
+        );
       }
+      final seenStrings = <int, int>{};
       for (final n in event.notes) {
         if (n.string < 1 ||
             n.string > 6 ||
@@ -941,8 +1005,27 @@ class TabImporter {
             'В файле есть ноты вне диапазона гитары.',
           );
         }
+        final prevFret = seenStrings[n.string];
+        if (prevFret != null && prevFret != n.fret) {
+          throw const TabImportException(
+            'В одном аккорде обнаружены две разные ноты на одной струне.',
+          );
+        }
+        seenStrings[n.string] = n.fret;
       }
     }
+  }
+
+  static List<String> _appendRangeWarnings(
+    List<TabEvent> events,
+    List<String> existing,
+  ) {
+    final hasSupersonic = events.any((e) => e.notes.any((n) => n.midi > 108));
+    if (!hasSupersonic) return existing;
+    const msg =
+        'Отдельные сверхвысокие ноты (выше C8) выходят за диапазон распознавания — используйте режим прослушивания.';
+    if (existing.contains(msg)) return existing;
+    return [msg, ...existing];
   }
 
   static TabScore _validated(TabScore score, {bool enrich = true}) {
@@ -950,7 +1033,22 @@ class TabImporter {
     for (final track in score.tracks) {
       _validateTrackData(track.tuning, track.events);
     }
-    if (!enrich) return score;
+    final topWarnings = _appendRangeWarnings(score.events, score.warnings);
+    if (!enrich) {
+      return score.copyWith(
+        warnings: topWarnings,
+        tracks: [
+          for (final track in score.tracks)
+            TabTrack(
+              id: track.id,
+              name: track.name,
+              tuning: track.tuning,
+              events: track.events,
+              warnings: _appendRangeWarnings(track.events, track.warnings),
+            ),
+        ],
+      );
+    }
     final enrichedMain = ChordAnalyzer.enrichEvents(
       score.events,
       beatsPerBar: score.beatsPerBar,
@@ -967,9 +1065,13 @@ class TabImporter {
             beatsPerBar: score.beatsPerBar,
             beatUnit: score.beatUnit,
           ),
-          warnings: track.warnings,
+          warnings: _appendRangeWarnings(track.events, track.warnings),
         ),
     ];
-    return score.copyWith(events: enrichedMain, tracks: enrichedTracks);
+    return score.copyWith(
+      events: enrichedMain,
+      warnings: topWarnings,
+      tracks: enrichedTracks,
+    );
   }
 }
